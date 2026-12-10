@@ -12,7 +12,7 @@ export VNC_ENABLED
 mkdir -p "$DATA_DIR/secrets" "$DATA_DIR/poc" /tmp/pulse /tmp/xdg /tmp/vnc
 chmod 0700 "$DATA_DIR/secrets" /tmp/xdg /tmp/vnc   # /tmp/vnc: x11vnc 유닉스 소켓 폴더
 if [ "$VNC_ENABLED" = 1 ] && [ ! -s "$DATA_DIR/secrets/vnc.passwd" ]; then
-  # 8자(VNC 한도). 값은 출력하지 않는다. 확인: podman exec <컨테이너> cat /data/secrets/vnc.txt
+  # 8자(VNC 한도). 값은 출력하지 않는다. 확인: docker exec <컨테이너> cat /data/secrets/vnc.txt
   # 난수를 넉넉히 읽어 영숫자만 남긴다. 8자가 안 되면 다시 뽑는다.
   pw= n=0
   while [ "${#pw}" -ne 8 ]; do

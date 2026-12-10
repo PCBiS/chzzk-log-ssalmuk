@@ -28,3 +28,5 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv/
+# 각자 고쳐 쓰는 배포 파일(compose.example.yml을 복사한 것)
+/compose.yml

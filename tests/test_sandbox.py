@@ -101,6 +101,8 @@ def test_port_timeout_path_checks_log(tmp_path, line):
 # ---- 자가 점검: 가짜 /proc ----
 
 BROWSER = b"/opt/google/chrome/chrome\0--headless=new\0--user-data-dir=/data/profile\0about:blank\0"
+# 다른 프로필로 뜬 두 번째 browser. 같은 프로필은 Chrome이 잠가 둘이 함께 뜨지 않는다(디렉터리 순서와 상관없이 9만 찾아야 한다)
+OTHER_BROWSER = b"/opt/google/chrome/chrome\0--headless=new\0--user-data-dir=/data/other\0about:blank\0"
 
 
 def child(kind: str) -> bytes:
@@ -131,7 +133,7 @@ def sandboxed(links: bool = True) -> list:
             (21, 9, child("zygote"), "21\t1", ns(s)), (23, 21, child("zygote"), "23\t3", ns(s)),
             (92, 23, child("renderer"), "92\t14\t1", ns((11, 31))), (100, 23, child("renderer"), "100\t22\t1", ns((11, 32))),
             (156, 20, child("gpu-process"), "156", ns(h)), (57, 9, child("utility"), "57", ns(h)),
-            (299, 1, BROWSER, "299", ns(h)), (300, 299, child("renderer"), "300", ns(h))]
+            (299, 1, OTHER_BROWSER, "299", ns(h)), (300, 299, child("renderer"), "300", ns(h))]
 
 
 def unsandboxed(links: bool = True) -> list:

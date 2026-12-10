@@ -1,0 +1,200 @@
+# Docker 엔진에서 Chrome 샌드박스와 README 설치 명령 확인:
+# (1) Docker 기본 seccomp(샌드박스가 뜨지 않아야 함), (2) seccomp/chrome-docker.json, (3) seccomp/chrome.json,
+# (4) README·INSTALL-AI.md의 설치 명령 그대로(docker compose), (5) README의 docker run 예시에서
+# Chrome을 빈 페이지로 띄워 판정합니다. 권한·seccomp·no-new-privileges, 관리 화면 응답, 프록시 뒤 접속 주소(README 설치 4)도 봅니다. 쿠키나 네이버 로그인은 쓰지 않습니다. 실제 방송 시청·통나무 적립은 이 시험 범위 밖입니다.
+name: docker
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - requirements.lock
+      - supervisord.conf
+      - entrypoint.sh
+      - chzzk_log_ssalmuk/**
+      - compose.example.yml
+      - podman/compose.yml
+      - seccomp/**
+      - tools/sandbox_check.py
+      - README.md
+      - INSTALL-AI.md
+      - .github/workflows/docker.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash   # bash -eo pipefail: 파이프 왼쪽이 실패해도 단계가 실패하게 합니다
+
+jobs:
+  sandbox:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false  # 저장소 토큰을 작업 폴더의 git 설정에 남기지 않습니다
+      - name: 환경
+        run: |
+          docker version --format 'docker {{.Server.Version}}'
+          docker compose version
+          uname -r
+          . /etc/os-release && echo "$PRETTY_NAME"
+          docker info --format '{{json .SecurityOptions}}'
+          sysctl kernel.apparmor_restrict_unprivileged_userns kernel.unprivileged_userns_clone user.max_user_namespaces 2>/dev/null || true
+      - name: 이미지 빌드(README 설치 1)
+        run: |
+          set -eu
+          cp compose.example.yml compose.yml
+          docker compose build --pull --build-arg REFRESH=${{ github.run_id }}
+      - name: 샌드박스 판정(docker run)
+        run: |
+          set -u
+          check() {
+            name=$1; shift
+            docker run --rm --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges "$@" --shm-size 1g \
+              --entrypoint python -v "$PWD/tools/sandbox_check.py:/check.py:ro" chzzk-log-ssalmuk:latest /check.py \
+              > "$RUNNER_TEMP/$name.json" 2> "$RUNNER_TEMP/$name.err" || true
+            echo "== $name"; cat "$RUNNER_TEMP/$name.json" "$RUNNER_TEMP/$name.err"
+          }
+          check docker-default
+          check chrome-docker --security-opt seccomp=seccomp/chrome-docker.json
+          check chrome-podman --security-opt seccomp=seccomp/chrome.json
+      - name: README 설치 명령 그대로(compose)
+        run: |
+          set -eu
+          mkdir -p data && chmod 700 data && sudo chown 1000:1000 data
+          ls -lnd data
+          docker compose up -d
+          ok=
+          for i in $(seq 1 30); do
+            if curl -fsS -H 'Host: ssalmuk.example.internal' http://127.0.0.1:8080/healthz; then ok=1; break; fi
+            sleep 2
+          done
+          echo
+          docker compose ps
+          [ -n "$ok" ] || { docker compose logs; exit 1; }
+          for p in /healthz /login /api/status; do
+            printf '%s %s\n' "$p" "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: localhost' http://127.0.0.1:8080$p)"
+          done | tee "$RUNNER_TEMP/compose.http"
+          docker exec -i chzzk-log-ssalmuk python - < tools/sandbox_check.py > "$RUNNER_TEMP/compose.json"
+          echo "== compose"; cat "$RUNNER_TEMP/compose.json"
+          docker exec chzzk-log-ssalmuk grep -E '^Cap(Eff|Amb|Bnd)' /proc/1/status | tee "$RUNNER_TEMP/compose.caps"
+          # 첫 관리 비밀번호 파일이 있는지만 봅니다(값은 출력하지 않습니다)
+          docker exec chzzk-log-ssalmuk test -s /data/secrets/admin.txt
+          echo "admin.txt 있음"
+          docker exec chzzk-log-ssalmuk python -m chzzk_log_ssalmuk.auth reset-password
+          # README 설치 4: 게시 포트로 들어온 접속은 Docker 네트워크 게이트웨이 주소로 보입니다(FORWARDED_ALLOW_IPS 기본값으로는 X-Forwarded-For를 믿지 않음)
+          gw=$(docker network inspect chzzk-log-ssalmuk_default --format '{{range .IPAM.Config}}{{.Gateway}}{{end}}')
+          echo "게이트웨이 $gw"; echo "$gw" > "$RUNNER_TEMP/compose.gw"
+          curl -s -o /dev/null -w 'login %{http_code}\n' -H 'Host: localhost' -H 'Content-Type: application/json' \
+            -H 'X-Forwarded-For: 203.0.113.9' -d '{"password":"wrong-password"}' http://127.0.0.1:8080/api/login
+          sleep 1
+          sudo grep -h '"login_failed"' data/logs/watcher.log | tail -1 | tee "$RUNNER_TEMP/compose.client"
+          sudo ls -ln data data/secrets
+          docker inspect chzzk-log-ssalmuk --format '{{json .HostConfig.SecurityOpt}}' | tee "$RUNNER_TEMP/compose.secopt" | cut -c1-300
+          docker inspect chzzk-log-ssalmuk --format '{{json .HostConfig.CapDrop}}'
+          docker compose logs --no-color | tail -20
+          docker compose down
+      - name: README docker run 예시 그대로
+        run: |
+          set -eu
+          # README의 docker run 예시 코드 블록을 그대로 뽑아 실행합니다
+          python3 - README.md > "$RUNNER_TEMP/docker-run.sh" <<'EOF'
+          import re, sys
+          blocks = re.findall(r"```sh\n(.*?)```", open(sys.argv[1]).read(), re.S)
+          hit = [b for b in blocks if b.startswith("# compose 없이 띄우는 예(docker run")]
+          assert len(hit) == 1, len(hit)
+          print(hit[0])
+          EOF
+          cat "$RUNNER_TEMP/docker-run.sh"
+          bash -eu "$RUNNER_TEMP/docker-run.sh"
+          ok=
+          for i in $(seq 1 30); do
+            if curl -fsS -H 'Host: ssalmuk.example.internal' http://127.0.0.1:8080/healthz; then ok=1; break; fi
+            sleep 2
+          done
+          echo
+          [ -n "$ok" ] || { docker logs chzzk-log-ssalmuk; exit 1; }
+          docker exec -i chzzk-log-ssalmuk python - < tools/sandbox_check.py > "$RUNNER_TEMP/docker-run.json"
+          echo "== docker-run"; cat "$RUNNER_TEMP/docker-run.json"
+          docker exec chzzk-log-ssalmuk grep -E '^Cap(Eff|Amb|Bnd)' /proc/1/status | tee "$RUNNER_TEMP/docker-run.caps"
+          # 예시의 FORWARDED_ALLOW_IPS(bridge 게이트웨이)로 프록시가 넘긴 X-Forwarded-For를 접속 주소로 쓰는지 봅니다.
+          # 앞 단계의 로그 줄을 집지 않도록 이 단계에서 새로 생긴 줄만 봅니다
+          n=$(sudo cat data/logs/watcher.log | wc -l)
+          curl -s -o /dev/null -w 'login %{http_code}\n' -H 'Host: localhost' -H 'Content-Type: application/json' \
+            -H 'X-Forwarded-For: 203.0.113.9' -d '{"password":"wrong-password"}' http://127.0.0.1:8080/api/login
+          sleep 1
+          sudo tail -n +"$((n + 1))" data/logs/watcher.log | grep '"login_failed"' | tail -1 | tee "$RUNNER_TEMP/docker-run.client"
+          docker inspect chzzk-log-ssalmuk --format '{{json .HostConfig.SecurityOpt}}' > "$RUNNER_TEMP/docker-run.secopt"
+          docker inspect chzzk-log-ssalmuk --format 'restart={{.HostConfig.RestartPolicy.Name}}'
+          docker rm -f chzzk-log-ssalmuk
+      - name: podman/compose.yml 데이터 경로(저장소의 data를 가리키는지)
+        run: |
+          set -eu
+          docker compose -f podman/compose.yml config --format json > "$RUNNER_TEMP/podman-compose.json"
+          python3 - "$RUNNER_TEMP/podman-compose.json" "$PWD/data" <<'EOF'
+          import json, sys
+          cfg = json.load(open(sys.argv[1]))
+          vols = cfg["services"]["chzzk-log-ssalmuk"]["volumes"]
+          src = [v["source"] for v in vols if v["target"] == "/data"]
+          print("data 볼륨", src)
+          assert src == [sys.argv[2]], src
+          EOF
+      - name: 판정
+        run: |
+          python3 - "$RUNNER_TEMP" <<'EOF'
+          import json, sys, pathlib
+          d = pathlib.Path(sys.argv[1])
+          want = {"docker-default": False, "chrome-docker": True, "chrome-podman": True, "compose": True, "docker-run": True}
+          bad = []
+          for name, on in want.items():
+              try:
+                  r = json.loads((d / f"{name}.json").read_text())
+              except Exception as e:
+                  bad.append(f"{name}: 결과 없음 {e}"); continue
+              st, pid1 = r["state"], r["pid1"]
+              print(name, "샌드박스", st["active"], st.get("detail"), "| 실패 줄", r["sandbox_fail_line"],
+                    "| CapBnd", pid1.get("CapBnd"), "CapEff", pid1.get("CapEff"), "NNP", pid1.get("NoNewPrivs"), "Seccomp", pid1.get("Seccomp"))
+              if on and st["active"] is not True:
+                  bad.append(f"{name}: 샌드박스가 켜지지 않음 {st}")
+              if not on and (st["active"] is True or r["sandbox_fail_line"] is not True):
+                  bad.append(f"{name}: Docker 기본 프로필에서 예상한 샌드박스 실패 줄이 없음 {st}")
+              if pid1.get("NoNewPrivs") != "1" or pid1.get("Seccomp") != "2":
+                  bad.append(f"{name}: no-new-privileges 또는 seccomp가 걸리지 않음 {pid1}")
+          zero = "0000000000000000"
+          for name in ("compose", "docker-run"):
+              caps = (d / f"{name}.caps").read_text().split()
+              vals = dict(zip(caps[0::2], caps[1::2]))
+              if vals != {"CapEff:": zero, "CapAmb:": zero, "CapBnd:": zero}:
+                  bad.append(f"{name}: 권한 {vals}")
+              try:
+                  secopt = json.loads((d / f"{name}.secopt").read_text()) or []
+              except Exception as e:
+                  bad.append(f"{name}: SecurityOpt 읽기 실패 {e}"); continue
+              if not any(o.startswith("no-new-privileges") for o in secopt) or not any(
+                      o.startswith("seccomp=") and o != "seccomp=unconfined" for o in secopt):
+                  bad.append(f"{name}: SecurityOpt {[o[:40] for o in secopt]}")
+          http = dict(l.split() for l in (d / "compose.http").read_text().splitlines() if l.strip())
+          if http != {"/healthz": "200", "/login": "200", "/api/status": "401"}:
+              bad.append(f"compose: HTTP 응답 {http}")
+          def client(name):
+              try:
+                  return json.loads((d / f"{name}.client").read_text())["fields"]["client"]
+              except Exception as e:
+                  return f"읽기 실패 {e}"
+          gw = (d / "compose.gw").read_text().strip()
+          got = client("compose")
+          if got != gw:
+              bad.append(f"compose: 기본값에서 접속 주소가 게이트웨이({gw})가 아님: {got}")
+          got = client("docker-run")
+          if got != "203.0.113.9":
+              bad.append(f"docker-run: FORWARDED_ALLOW_IPS를 넣었는데 X-Forwarded-For를 쓰지 않음: {got}")
+          if bad:
+              sys.exit("\n".join(bad))
+          print("모두 통과")
+          EOF

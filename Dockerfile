@@ -1,6 +1,7 @@
 # chzzk-log-ssalmuk 이미지(치지직 자동 시청·통나무 수령). linux/amd64 전용(Google Chrome stable).
 # 실행 중인 컨테이너는 Chrome·Debian 패키지를 갱신하지 않는다. 기본 이미지와 패키지를 새로 받아 주기적으로 다시 빌드한다.
-#   podman build --pull=newer --build-arg REFRESH=$(date +%Y%m%d) -t chzzk-log-ssalmuk .
+#   docker build --pull --build-arg REFRESH=$(date +%Y%m%d) -t chzzk-log-ssalmuk .
+#   (Podman: podman build --pull=newer ... 같은 인자)
 # REFRESH 값을 바꾸면 Chrome 서명 키와 첫 apt 층(apt-get upgrade 포함)부터 새로 받는다(빌드 캐시에 옛 패키지가 남지 않게).
 # 기본 이미지는 digest가 아니라 태그로 둔다. 다시 빌드할 때 Debian·Python 보안 갱신을 받기 위해서다.
 ARG PY_IMAGE=docker.io/library/python:3.15-slim-trixie

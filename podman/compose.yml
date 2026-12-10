@@ -1,0 +1,49 @@
+# chzzk-log-ssalmuk 배포 예시(rootless Podman, compose 파일). README의 경고와 보안 절, podman/README.md를 먼저 읽는다.
+# 바꿀 곳: ALLOWED_HOSTS, 데이터 폴더 경로. 배포한 뒤 podman/README.md "확인"을 한다.
+#
+# Chrome 샌드박스: 이 예시는 seccomp를 지정하지 않고 cap_drop에 SYS_CHROOT를 뺀 커널 권한을 모두 적는 방식이다.
+# compose·Portainer·docker CLI가 podman 6.1 호환 API 소켓에 붙으면 `security_opt: seccomp=<파일>`이 실패하기 때문이다
+# (podman 6.2.0부터 고쳐짐). 경로를 그대로 넘기는 배포(podman run 등)라면 seccomp/chrome.json 방식도 된다(podman/README.md).
+# 지킬 것: cap_add를 쓰지 않는다. user를 root로 바꾸지 않는다. no-new-privileges를 빼지 않는다.
+# 컨테이너 관리 화면의 Recreate·Duplicate처럼 이 파일 밖에서 다시 만들지 않는다(설정이 빠질 수 있다).
+name: chzzk-log-ssalmuk
+services:
+  chzzk-log-ssalmuk:
+    container_name: chzzk-log-ssalmuk
+    image: chzzk-log-ssalmuk:latest   # 직접 빌드한 이미지(podman/README.md). 주기적으로 다시 빌드한다
+    user: "1000:1000"                 # root로 바꾸지 않는다(root면 남겨 둔 SYS_CHROOT가 실제 권한이 된다)
+    # 컨테이너의 UID 1000을 호스트의 내 계정으로 맞춰 데이터 폴더를 내 계정 소유로 둔다
+    userns_mode: "keep-id:uid=1000,gid=1000"
+    shm_size: "1gb"                   # Chrome은 /dev/shm이 작으면 죽는다
+    mem_limit: 1536m
+    cpus: 1.5                         # CPU가 1개인 호스트면 1로 낮춘다
+    # 권한 상한(bounding)에 SYS_CHROOT 하나만 남긴다. 유효 권한은 0이고(UID 1000, no-new-privileges),
+    # podman 기본 seccomp의 chroot 허용 조건만 살아 Chrome 네임스페이스 샌드박스가 뜬다.
+    # 커널 권한 41개 중 SYS_CHROOT를 뺀 40개다. 커널이 새 권한을 더하면 이 목록은 낡는다(배포 뒤 CapBnd 확인).
+    cap_drop: [CHOWN, DAC_OVERRIDE, DAC_READ_SEARCH, FOWNER, FSETID, KILL, SETGID, SETUID, SETPCAP, LINUX_IMMUTABLE,
+               NET_BIND_SERVICE, NET_BROADCAST, NET_ADMIN, NET_RAW, IPC_LOCK, IPC_OWNER, SYS_MODULE, SYS_RAWIO, SYS_PTRACE,
+               SYS_PACCT, SYS_ADMIN, SYS_BOOT, SYS_NICE, SYS_RESOURCE, SYS_TIME, SYS_TTY_CONFIG, MKNOD, LEASE, AUDIT_WRITE,
+               AUDIT_CONTROL, SETFCAP, MAC_OVERRIDE, MAC_ADMIN, SYSLOG, WAKE_ALARM, BLOCK_SUSPEND, AUDIT_READ, PERFMON, BPF,
+               CHECKPOINT_RESTORE]
+    security_opt:
+      - no-new-privileges:true        # 빼지 않는다(이 방식에서는 setuid 경로로 권한을 얻는 길을 막는 방어선)
+    environment:
+      TZ: Asia/Seoul
+      ALLOWED_HOSTS: ssalmuk.example.internal   # 관리 화면에 쓸 이름(포트 없이, 쉼표로 여러 개)
+      COOKIE_SECURE: always                     # HTTPS 프록시 뒤에서 쓴다. 로그인 쿠키에 늘 Secure를 붙인다
+      # FORWARDED_ALLOW_IPS: "10.89.0.0/24"     # 프록시 뒤라면: 컨테이너 네트워크 대역(podman/README.md "프록시 뒤에서"). "*"는 쓰지 않는다
+      # VNC_ENABLED: "1"                        # 컨테이너 화면을 로그인 뒤 /vnc/로 보려면. 필요할 때만
+      # 쿠키를 여기(환경 변수)에 넣지 않는다. 관리 화면 쿠키 탭에서 올린다
+    volumes:
+      # 이 폴더 전체가 네이버 계정 자격이다(쿠키, 로그인된 Chrome 프로필, 관리 비밀번호). 백업도 같이 지킨다
+      - ../data:/data:Z              # 저장소의 data(이 파일 기준 경로). Portainer 등에서는 절대 경로로. SELinux 호스트에서 :Z로 라벨을 맞춘다
+    ports:
+      - "127.0.0.1:8080:8080"   # 밖에 직접 열지 않는다. 앞에 HTTPS 리버스 프록시를 둔다
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=5)"]
+      interval: 60s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+    stop_grace_period: 50s
+    restart: unless-stopped
