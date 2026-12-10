@@ -1,0 +1,29 @@
+# 이미지 빌드 확인: vX.Y.Z 태그를 올리거나 손으로 실행하면 이미지(linux/amd64)를 빌드만 합니다.
+# 이미지에는 Google Chrome이 들어가고 Chrome은 재배포가 허락되지 않으므로 레지스트리에 올리지 않습니다.
+# 이미지는 README의 "설치"대로 직접 빌드해 주십시오.
+name: image
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false  # 저장소 토큰을 작업 폴더의 git 설정에 남기지 않습니다
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - name: 빌드만(올리지 않음)
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          platforms: linux/amd64
+          push: false
+          build-args: |
+            REFRESH=${{ github.run_id }}

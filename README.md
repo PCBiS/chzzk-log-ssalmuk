@@ -41,6 +41,8 @@
    podman build --pull=newer --build-arg REFRESH=$(date +%Y%m%d) -t chzzk-log-ssalmuk:latest .
    ```
 
+   미리 만든 이미지는 제공하지 않습니다. 이미지에 들어가는 Google Chrome은 재배포가 허락되지 않기 때문입니다. 저장소의 Actions는 판마다 빌드가 되는지만 확인하고 이미지를 올리지 않습니다.
+
 2. [compose.example.yml](compose.example.yml)을 복사해 고쳐 주십시오. 최소한 다음을 맞춰 주십시오.
    - 포트는 `127.0.0.1`에만 게시하고 앞에 HTTPS 리버스 프록시를 두어 주십시오.
    - `ALLOWED_HOSTS`에 관리 화면에 쓸 이름을 넣어 주십시오. HTTPS 프록시 뒤에서는 `COOKIE_SECURE: always`를 두어 주십시오(예시 기본값).
