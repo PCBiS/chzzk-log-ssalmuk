@@ -1,0 +1,30 @@
+# 빌드 맥락에는 Dockerfile이 COPY하는 것만 넣는다. 나머지(.git, 시험, data/,
+# 쿠키·비밀 파일 등)는 모두 빼서 실수로 이미지에 들어가지 않게 한다.
+*
+!requirements.lock
+!entrypoint.sh
+!supervisord.conf
+!chzzk_log_ssalmuk
+# 패키지 폴더 안에서도 뺄 것(.gitignore의 실행 데이터·비밀 항목과 맞춘다)
+**/__pycache__
+**/*.py[cod]
+**/*.db
+**/*.db-journal
+**/*.db-wal
+**/*.db-shm
+**/.env
+**/.env.*
+**/*[Cc][Oo][Oo][Kk][Ii][Ee]*.[Jj][Ss][Oo][Nn]
+**/*[Cc][Oo][Oo][Kk][Ii][Ee]*.[Tt][Xx][Tt]
+**/secrets
+**/admin.txt
+**/auth.json
+**/session.key
+**/revoked.json
+**/notify.json
+**/vnc.txt
+**/vnc.passwd
+**/profile*
+**/state
+**/*.har
+**/*.log

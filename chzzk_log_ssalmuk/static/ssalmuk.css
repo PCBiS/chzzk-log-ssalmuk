@@ -1,0 +1,75 @@
+/* chzzk-log-ssalmuk 전용 모양. 색·간격은 style.css의 변수만 쓴다. */
+.brand-dot { background: var(--brand); box-shadow: 0 0 0 3px var(--brand-ring); }
+
+/* 시청 카드: 상태 색 */
+.card-grid .card[data-health="watching"] { border-color: var(--live); background: var(--live-bg); }
+.card-grid .card[data-health="waiting"] { border-color: var(--idle-y); background: var(--idle-y-bg); }
+.card-grid .card[data-health="error"] { border-color: var(--err); background: var(--err-bg); }
+.card-grid .card[data-health="paused"] { border-color: var(--line); }
+.card-grid .overlay.state.watching::before { background: #4cd964; }
+.card-grid .overlay.state.waiting::before { background: #f2c94c; }
+.card-grid .overlay.state.error::before { background: #ff8a80; }
+.card-grid .overlay.state.paused::before { background: #a1a1a6; }
+.watch-layout { display: grid; grid-template-columns: minmax(16rem, 24rem) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+.watch-layout .card-grid { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 860px) { .watch-layout { grid-template-columns: minmax(0, 1fr); } }
+
+/* 숫자 칸 */
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: .9rem; margin-bottom: 1.25rem; }
+.stat { background: var(--surface); border-radius: var(--radius-small); box-shadow: var(--shadow), 0 0 0 1px var(--edge); padding: .85rem 1rem; min-width: 0; }
+.stat .k { color: var(--muted); font-size: .8rem; }
+.stat .v { font-size: 1.35rem; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.stat .s { color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
+.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .35rem 1.2rem; margin: 0; font-size: .9rem; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+/* 기록 표 */
+.table td.plus { color: var(--live); font-weight: 600; }
+.table td.minus { color: var(--danger); }
+.ev-type { font-size: .78rem; font-weight: 600; padding: .05rem .5rem; border-radius: 999px; background: var(--idle-bg); color: var(--muted); white-space: nowrap; }
+.ev-type.gain { background: var(--live-bg); color: var(--live); }
+.ev-type.warn { background: var(--warn-bg); color: var(--warn); }
+.ev-type.bad { background: var(--err-bg); color: var(--err); }
+.ev-detail { color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
+
+/* 시험 탭 */
+.run-detail { margin-top: 1.5rem; }
+.shots-row { display: flex; flex-wrap: wrap; gap: .5rem; }
+.shots-row img { width: 15rem; max-width: 100%; border-radius: var(--radius-small); box-shadow: 0 0 0 1px var(--edge); }
+pre.json { white-space: pre-wrap; font-family: var(--font-mono); font-size: .8rem; background: var(--bg); padding: .7rem .9rem; border-radius: var(--radius-small); max-height: 22rem; overflow: auto; margin: 0; }
+.pf-ok { color: var(--live); font-weight: 600; }
+.pf-bad { color: var(--danger); font-weight: 600; }
+.pf-warn { color: var(--warn); font-weight: 600; }
+
+/* 로그인 */
+.banner.danger { background: var(--err-bg); color: var(--err); font-weight: 600; }
+.warn-text { color: var(--warn); font-weight: 600; }
+
+/* 팔로우 채널(시청 탭 요약, 설정 탭 통나무 수집 채널) */
+.follow-help { margin: .9rem 0 0; }
+#channels-form .table td .row { gap: .35rem; flex-wrap: wrap; }
+#channels-form > label.check { margin: .9rem 0; }
+#channels-advanced textarea { width: 100%; font-family: var(--font-mono); font-size: .85rem; }
+#notify-form > label.check { margin: .8rem 0 1rem; }
+#channels-form .pin-row { margin: .6rem 0 .2rem; display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; overflow-wrap: anywhere; }
+#channels-form .pin-row .pin-id { font-family: var(--font-mono); font-size: .8rem; overflow-wrap: anywhere; }
+.facts dd.pin-fact { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+/* 저장 단추 줄: 긴 팔로우 목록을 내려 봐도 화면 아래에 붙어 보인다 */
+#channels-form .sticky-save { position: sticky; bottom: 0; z-index: 2; background: var(--surface); border-top: 1px solid var(--line); margin-top: 1rem; padding: .2rem 0 .6rem; }
+#channels-form .sticky-save .field-note { margin: .5rem 0; }
+/* 목록을 다시 받지 못했을 때(오래된 자료) */
+#channels-form.stale .table-wrap, #channels-form.stale .pin-row { opacity: .55; }
+/* 채널 표: 방송 칸과 채널 이름이 글자마다 줄바꿈되지 않게 하고, 좁은 화면에서는 행을 세 줄로 쌓는다
+   (순서·채널 / 방송·시청자·보유 / 단추). 시청자·보유 숫자에는 머리글 대신 이름표를 붙인다 */
+#channels-form .table td:nth-child(3), #channels-form .table td:nth-child(2) strong { white-space: nowrap; }
+@media (max-width: 640px) {
+  #channels-form .table thead { display: none; }
+  #channels-form .table tr { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); column-gap: .2rem; }
+  #channels-form .table tr + tr { border-top: 1px solid var(--line); }
+  #channels-form .table td { border-bottom: 0; padding: .45rem .7rem; }
+  #channels-form .table td:nth-child(2), #channels-form .table td:last-child, #channels-form .table td[colspan] { grid-column: 2 / -1; }
+  #channels-form .table td:last-child { grid-column: 1 / -1; padding-top: .2rem; }
+  #channels-form .table td:nth-child(4)::before { content: "시청자 "; color: var(--muted); }
+  #channels-form .table td:nth-child(5):not(:empty)::before { content: "보유 "; color: var(--muted); }
+}

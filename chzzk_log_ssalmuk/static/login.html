@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>로그인 · chzzk-log-ssalmuk</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%226%22 fill=%22%2300ffa3%22/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/ssalmuk.css">
+<script src="/static/theme.js"></script>
+</head>
+<body class="login-body">
+<!-- method="post": 스크립트가 돌지 않아도 비밀번호가 주소에 실리지 않게 한다 -->
+<form id="login-form" class="login-card" method="post" action="/api/login">
+  <div class="brand"><span class="brand-dot"></span>chzzk-log-ssalmuk</div>
+  <label>관리 비밀번호<input id="login-password" name="password" type="password" autocomplete="current-password" maxlength="1024" required autofocus></label>
+  <p id="login-error" class="form-error" role="alert" hidden></p>
+  <button id="login-submit" class="btn primary wide" type="submit">로그인</button>
+  <p class="hint">처음 비밀번호는 데이터 폴더의 <code>secrets/admin.txt</code>에 있습니다. 잊었으면 서버에서 <code>python -m chzzk_log_ssalmuk.auth reset-password</code>를 실행해 새로 만듭니다.</p>
+</form>
+<script src="/static/login.js"></script>
+</body>
+</html>

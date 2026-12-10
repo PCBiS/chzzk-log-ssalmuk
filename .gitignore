@@ -1,0 +1,30 @@
+# 실행 데이터(쿠키·Chrome 프로필·DB·로그)와 비밀은 저장소에 넣지 않는다.
+data/
+secrets/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+.env
+.env.*
+# 쿠키 내보내기 파일은 대소문자·단복수를 가리지 않고 뺀다(cookie.json, Cookies.json, COOKIES.TXT 등).
+*[Cc][Oo][Oo][Kk][Ii][Ee]*.[Jj][Ss][Oo][Nn]
+*[Cc][Oo][Oo][Kk][Ii][Ee]*.[Tt][Xx][Tt]
+# 데이터 폴더 밖으로 복사된 비밀·세션·브라우저 상태
+admin.txt
+auth.json
+session.key
+revoked.json
+notify.json
+vnc.txt
+vnc.passwd
+profile*/
+state/
+*.har
+*.log
+# 파이썬·시험 부산물
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/

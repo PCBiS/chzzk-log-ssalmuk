@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>chzzk-log-ssalmuk</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%226%22 fill=%22%2300ffa3%22/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/ssalmuk.css">
+<script src="/static/theme.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="brand-dot"></span>chzzk-log-ssalmuk</div>
+  <nav class="tabs" role="tablist">
+    <button class="tab" data-view="watch" role="tab">시청</button>
+    <button class="tab" data-view="history" role="tab">기록</button>
+    <button class="tab" data-view="cookies" role="tab">쿠키</button>
+    <button class="tab" data-view="logs" role="tab">로그</button>
+    <button class="tab" data-view="settings" role="tab">설정</button>
+    <button class="tab" data-view="tests" role="tab">시험</button>
+  </nav>
+  <div class="who">
+    <span id="app-version" class="app-version" title="프로그램 버전"></span>
+    <span id="chrome-version" class="app-version" title="Chrome 버전" hidden></span>
+    <span id="mem" class="disk" title="컨테이너 메모리(파일 캐시 제외)"></span>
+    <button id="theme" class="btn ghost small theme-btn" type="button" title="색: 자동" aria-label="색: 자동" data-state="auto">
+      <svg class="theme-icon" data-icon="dark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/></svg>
+      <svg class="theme-icon" data-icon="light" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4.2" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></g></svg>
+      <svg class="theme-icon" data-icon="auto" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <defs>
+          <mask id="theme-auto-ring"><rect width="24" height="24" fill="#fff"/><circle cx="17.5" cy="17.5" r="6.6" fill="#000"/></mask>
+          <mask id="theme-auto-badge"><rect width="24" height="24" fill="#fff"/><path d="M15.3 20.2l2.2-5.6 2.2 5.6M16.1 18.4h2.8" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></mask>
+        </defs>
+        <g mask="url(#theme-auto-ring)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <circle cx="10" cy="10" r="3.6"/>
+          <path d="M10 2.6v1.6M10 15.8v1.6M2.6 10h1.6M15.8 10h1.6M4.8 4.8l1.1 1.1M14.1 14.1l1.1 1.1M4.8 15.2l1.1-1.1M14.1 5.9l1.1-1.1"/>
+        </g>
+        <circle cx="17.5" cy="17.5" r="5.4" fill="currentColor" mask="url(#theme-auto-badge)"/>
+      </svg>
+    </button>
+    <button id="logout" class="btn ghost small" type="button">로그아웃</button>
+  </div>
+</header>
+<div id="toast" class="toast" role="status" hidden></div>
+<div id="auth-banner" class="banner danger" role="alert" hidden>처음 만든 관리 비밀번호(<code>secrets/admin.txt</code>)를 쓰고 있습니다. 설정 탭에서 바꾸세요. 바꾸면 그 파일을 지웁니다.<a href="#settings">비밀번호 바꾸기</a></div>
+<div id="alert" class="banner" role="alert" hidden></div>
+<main>
+  <!-- 시청 -->
+  <section id="view-watch" class="view" hidden>
+    <div class="section-head"><h1>시청</h1><span id="refreshed" class="muted"></span></div>
+    <div class="watch-layout">
+      <div class="card-grid" id="watch-card"></div>
+      <div>
+        <div class="stats">
+          <div class="stat"><div class="k">통나무 보유</div><div class="v" id="st-balance">-</div><div class="s" id="st-mult"></div></div>
+          <div class="stat"><div class="k">오늘 획득</div><div class="v" id="st-today">-</div><div class="s">한국 시각 0시부터</div></div>
+          <div class="stat"><div class="k">이번 시청</div><div class="v" id="st-session">-</div><div class="s" id="st-session-sub"></div></div>
+          <div class="stat"><div class="k">다음 1시간 보상</div><div class="v" id="st-hour">-</div><div class="s" id="st-hour-sub">예상(시청 시작·마지막 수령 + 60분)</div></div>
+        </div>
+        <div class="panel">
+          <h2>지금 상태</h2>
+          <dl class="facts" id="facts"></dl>
+        </div>
+      </div>
+    </div>
+    <div class="section-head"><h2>팔로우 채널</h2><span id="follow-note" class="muted"></span></div>
+    <div class="panel">
+      <dl class="facts" id="follow-facts"></dl>
+      <p class="muted follow-help">우선순위: ① "지금 이 채널 보기"로 고정한 채널(방송 중일 때) ② 수집 그룹(위부터) ③ 그 밖의 팔로우 채널(켜 두었을 때, 팔로우 목록 순서). 채널 고르기는 <a href="#settings">설정 탭</a>의 "통나무 수집 채널"에서 합니다. 고정은 설정에 저장되어 다시 띄워도 남고, "고정 풀기"로 지웁니다.</p>
+    </div>
+  </section>
+
+  <!-- 기록 -->
+  <section id="view-history" class="view" hidden>
+    <div class="section-head"><h1>기록</h1><span class="muted">통나무 증가는 log-power 보유량의 차이로 계산합니다</span></div>
+    <h2>날짜별 획득</h2>
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>날짜</th><th>시청(5분)</th><th>1시간 보상</th><th>기타 보상</th><th>합계</th></tr></thead>
+      <tbody id="daily-body"></tbody>
+    </table></div>
+    <div class="section-head"><h2>사건</h2>
+      <div class="seg" id="ev-filter" role="tablist">
+        <button class="seg-btn" data-f="" aria-selected="true">모두</button>
+        <button class="seg-btn" data-f="watch,hour,claim,hour_external" aria-selected="false">획득</button>
+        <button class="seg-btn" data-f="accrual_suspect,accrual_stalled,accrual_recovered,accrual_unknown,hour_seen,hour_external_seen,hour_not_here,hour_vanished,hour_expired,power_active,mark" aria-selected="false">적립 감지</button>
+        <button class="seg-btn" data-f="recover,recover_failed,error,selector_broken,login_required,test,manual,maintenance,maintenance_done" aria-selected="false">복구·오류</button>
+        <button class="seg-btn" data-f="state,session_start,offline,removed,ad" aria-selected="false">상태·광고</button>
+      </div>
+    </div>
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>시각</th><th>종류</th><th>증가</th><th>보유</th><th>내용</th></tr></thead>
+      <tbody id="events-body"></tbody>
+    </table></div>
+    <h2>시청 세션</h2>
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>시작</th><th>끝</th><th>길이</th><th>획득</th><th>끝난 까닭</th></tr></thead>
+      <tbody id="sessions-body"></tbody>
+    </table></div>
+  </section>
+
+  <!-- 쿠키 -->
+  <section id="view-cookies" class="view" hidden>
+    <div class="section-head"><h1>쿠키</h1></div>
+    <div class="panel">
+      <p class="muted">네이버 로그인 쿠키(<code>NID_AUT</code>, <code>NID_SES</code>)로 로그인합니다. 값은 화면·로그에 다시 보이지 않습니다. 가능하면 이 도구 전용으로 새로 로그인해 받은 쿠키를 쓰고, 결제 수단을 등록하지 않은 계정을 쓰세요.</p>
+      <div id="cookie-badges" class="row"></div>
+      <p id="cookie-last" class="muted"></p>
+      <div class="row form-actions"><button class="btn danger" type="button" id="cookie-clear">지우기</button></div>
+    </div>
+    <form id="cookie-upload-form" class="panel" autocomplete="off">
+      <h2>쿠키 파일 올리기</h2>
+      <p class="muted">이름·값 JSON 객체(<code>{"NID_AUT": …, "NID_SES": …}</code>), 사이트별로 묶은 JSON 객체(<code>{"chzzk": {…}}</code>), 브라우저 확장이 내보낸 JSON 배열이나 Netscape <code>cookies.txt</code>를 받습니다. 모든 사이트의 쿠키가 든 파일이어도 네이버 쿠키 두 개만 쓰고 나머지는 버립니다. 올린 파일 자체는 저장하지 않습니다.</p>
+      <label>파일<input type="file" id="cookie-upload-file" accept=".txt,.json,text/plain,application/json"></label>
+      <label>또는 내용 붙여 넣기<textarea id="cookie-upload-text" rows="4" spellcheck="false" placeholder="파일 내용(256KB 이하)"></textarea></label>
+      <div class="row form-actions"><button class="btn primary" type="submit">쿠키 파일 올리기</button><span id="cookie-upload-result" class="muted"></span></div>
+    </form>
+  </section>
+
+  <!-- 로그 -->
+  <section id="view-logs" class="view" hidden>
+    <div class="section-head"><h1>로그</h1><span id="logs-note" class="muted"></span></div>
+    <form class="panel" id="logs-form">
+      <div class="row logs-filter">
+        <label class="inline">수준<select id="logs-level">
+          <option value="">모두</option><option value="WARNING">경고 이상</option><option value="ERROR">오류만</option>
+        </select></label>
+        <label class="inline logs-search">찾기<input id="logs-q" type="search" maxlength="200" spellcheck="false" placeholder="문장·이벤트·값에 든 글"></label>
+        <label class="check"><input id="logs-follow" type="checkbox" checked>새 줄 자동으로 보기</label>
+        <label class="check"><input id="logs-wrap" type="checkbox" checked>긴 줄 바꿈</label>
+      </div>
+      <p class="muted logs-help">아래가 새 줄입니다. 최근 줄을 최대 1000개까지 보입니다. 쿠키 값은 로그에 남기지 않습니다.</p>
+    </form>
+    <div class="logs-viewer">
+      <div class="row logs-more"><span id="logs-status" class="muted"></span>
+        <button id="logs-bottom" class="btn small ghost push-right" type="button">맨 아래로</button></div>
+      <div id="logs-body" class="logs-text-box" role="log" aria-label="로그" tabindex="0"></div>
+    </div>
+  </section>
+
+  <!-- 설정 -->
+  <section id="view-settings" class="view" hidden>
+    <div class="section-head"><h1>설정</h1></div>
+    <form id="channels-form" class="panel" autocomplete="off">
+      <h2>통나무 수집 채널</h2>
+      <p class="muted">우선순위: ① 팔로우 채널에서 "지금 이 채널 보기"로 고정한 채널(방송 중일 때) ② 수집 그룹(위부터) ③ 그 밖의 팔로우 채널(켜 두었을 때, 팔로우 목록 순서로 앞 50개). 통나무는 프로 등급 이상이고 통나무 설정을 켠 채널에서만 쌓이고, 한 계정은 한 방송만 집계됩니다.</p>
+      <p class="muted">고정은 방송이 끝나도 남고 방송 중일 때만 따릅니다. 고정 채널이 방송을 켜면 아래 "더 높은 순위 방송이 켜지면" 설정과 상관없이 바로 옮깁니다. 고정은 설정에 저장되어 프로그램(컨테이너)을 다시 띄워도 남습니다. 풀려면 "고정 풀기"를 누릅니다. 고정 채널의 통나무가 꺼져 있으면 꺼진 동안은 고정을 따르지 않습니다.</p>
+      <p id="channels-stale" class="warn-text" role="status" hidden></p>
+      <div id="pin-row" class="pin-row"></div>
+      <h3>수집 그룹 <span id="group-count" class="muted"></span></h3>
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>순서</th><th>채널</th><th>방송</th><th>시청자</th><th>보유</th><th></th></tr></thead>
+        <tbody id="group-body"></tbody>
+      </table></div>
+      <label class="check"><input id="cfg-followings" type="checkbox">③ 그 밖의 팔로우 채널도 보기(팔로우 목록 순서로 앞 50개)</label>
+      <details class="token-help" id="channels-advanced">
+        <summary>고급: 채널 ID·주소로 직접 넣기</summary>
+        <p class="muted">팔로우 목록에 없는 채널을 수집 그룹에 넣습니다. 한 줄에 하나, 주소나 32자리 ID 뒤에 이름을 적어도 됩니다.</p>
+        <textarea id="cfg-channels" rows="3" spellcheck="false" placeholder="https://chzzk.naver.com/live/… 이름"></textarea>
+        <div class="row form-actions"><button class="btn small" type="button" id="channels-add">수집 그룹에 더하기</button></div>
+      </details>
+      <h3>팔로우 채널 <span id="follows-note" class="muted"></span></h3>
+      <p class="muted">방송 상태는 시청 중에는 5분마다 치지직 팔로잉 목록으로 확인합니다. Chrome이 꺼져 있을 때 표시용 확인은 이 화면이 보이는 동안에만 공개 API로(앞 50개, 5분마다) 합니다. 오래 닫아 두었다가 열면 바로 한 번 확인하고, 닫거나 다른 탭으로 가리면 약 2분 뒤 멈춥니다. ③을 켜 두었으면 시청 판단용 확인은 화면과 상관없이 5분마다 하고, 표시용 확인이 방금 본 채널은 다시 부르지 않습니다.</p>
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>순서</th><th>채널</th><th>방송</th><th>시청자</th><th>보유</th><th></th></tr></thead>
+        <tbody id="follows-body"></tbody>
+      </table></div>
+      <div class="sticky-save">
+        <p class="muted field-note">수집 그룹 넣기·빼기·순서와 ③ 켜기는 저장해야 적용됩니다. 저장하면 다음 확인(60초 안)에서 다시 고르고 같은 Chrome에서 옮깁니다. 고정·고정 풀기는 바로 적용됩니다.</p>
+        <div class="row form-actions"><button class="btn primary" type="submit">수집 채널 저장</button><button class="btn" type="button" id="channels-reset">되돌리기</button><span id="channels-dirty" class="warn-text"></span><span id="channels-result" class="muted"></span></div>
+      </div>
+    </form>
+    <form id="settings-form" class="panel" autocomplete="off">
+      <h2>시청</h2>
+      <div class="grid">
+        <label>더 높은 순위 방송이 켜지면(① 고정 채널은 이 설정과 상관없이 바로 옮김)<select id="cfg-preempt"><option value="after_claim">1시간 보상을 받은 뒤 옮김(기본)</option><option value="immediate">바로 옮김</option><option value="never">지금 방송이 끝날 때까지 유지</option></select></label>
+        <label>시청 시간대(HH:MM-HH:MM, 자정 넘김 가능)<input id="cfg-hours" type="text" spellcheck="false" maxlength="11" placeholder="00:00-24:00"></label>
+        <label>실행 방식<select id="cfg-mode"><option value="headless">headless(기본)</option><option value="xvfb">xvfb(가상 화면)</option></select></label>
+        <label>화질<select id="cfg-quality"><option value="lowest">메뉴 최저(360p, 기본)</option><option value="144p-rewrite">144p 시험(재생 목록 주소 바꿈)</option></select></label>
+        <label>볼륨(0~1, 음소거하지 않음)<input id="cfg-volume" type="number" min="0" max="1" step="0.01"></label>
+        <label>보상 조회 간격(초, ±5초)<input id="cfg-poll" type="number" min="20" max="120" step="1"></label>
+        <label>방송 대기 중 확인 간격(초)<input id="cfg-idle" type="number" min="30" max="600" step="10"></label>
+        <label class="check beside"><input id="cfg-claim-others" type="checkbox">1시간 보상 외 대기 보상(팔로우 등)도 받기</label>
+        <label class="check beside"><input id="cfg-notify-hourly" type="checkbox">1시간 보상을 받을 때마다 알림</label>
+        <label>일일 요약 시각(비우면 보내지 않음)<input id="cfg-daily" type="text" spellcheck="false" maxlength="5" placeholder="00:05"></label>
+        <label>시험: 1시간 보상 보류(분, 0이면 바로 누름)<input id="cfg-hold" type="number" min="0" max="15" step="1"></label>
+      </div>
+      <p class="muted field-note">실행 방식·화질을 바꾸면 Chrome을 다시 띄웁니다. 광고는 끝날 때까지 기다리고 건너뛰지 않습니다. 한 계정은 한 방송만 집계되므로 같은 계정으로 다른 곳에서 보지 마세요.</p>
+      <div class="row form-actions"><button class="btn primary" type="submit">저장</button><span id="settings-result" class="muted"></span></div>
+    </form>
+    <form id="notify-form" class="panel" autocomplete="off">
+      <h2>알림</h2>
+      <p class="muted">로그인 필요, 1시간 보상 버튼 깨짐, 재생 복구 실패를 바로 알리고 매일 요약을 보냅니다. 토큰과 웹훅 주소는 <code>/data/secrets/notify.json</code>(0600)에만 저장하고 다시 보여 주지 않습니다. 빈 칸은 그대로 두고, 지우려면 "-"를 적습니다.</p>
+      <div id="notify-badges" class="row"></div>
+      <label class="check"><input id="cfg-notify-elsewhere" type="checkbox">1시간 보상이 다른 기기(세션) 쪽에 떠 있으면 알림(보상마다 한 번, 받을 시각 안내. 기본 끔, 바로 저장)</label>
+      <div class="grid">
+        <label>텔레그램 봇 토큰<input id="nt-token" type="password" spellcheck="false" maxlength="200" autocomplete="off"></label>
+        <label>텔레그램 chat id<input id="nt-chat" type="text" spellcheck="false" maxlength="60"></label>
+        <label class="span2">디스코드 웹훅 주소<input id="nt-discord" type="password" spellcheck="false" maxlength="300" autocomplete="off"></label>
+      </div>
+      <div class="row form-actions"><button class="btn primary" type="submit">알림 저장</button><button class="btn" type="button" id="nt-test">시험 알림 보내기</button><span id="notify-result" class="muted"></span></div>
+    </form>
+    <form id="password-form" class="panel" autocomplete="off">
+      <h2>관리 비밀번호 바꾸기</h2>
+      <p class="muted">이 화면에 로그인하는 비밀번호입니다. 바꾸면 다른 곳의 로그인은 모두 끊기고 <code>secrets/admin.txt</code>를 지웁니다. 잊었으면 서버에서 <code>python -m chzzk_log_ssalmuk.auth reset-password</code>를 실행해 새로 만듭니다.</p>
+      <div class="grid">
+        <label class="span2">지금 비밀번호<input id="pw-current" type="password" autocomplete="current-password" maxlength="1024" required></label>
+        <label>새 비밀번호(12~200자)<input id="pw-new" type="password" autocomplete="new-password" minlength="12" maxlength="200" required></label>
+        <label>새 비밀번호 다시<input id="pw-new2" type="password" autocomplete="new-password" minlength="12" maxlength="200" required></label>
+      </div>
+      <div class="row form-actions"><button class="btn primary" type="submit">비밀번호 바꾸기</button><span id="pw-result" class="muted"></span></div>
+    </form>
+    <div id="vnc-panel" class="panel" hidden>
+      <h2>xvfb 화면</h2>
+      <p class="muted">xvfb 방식일 때 Chrome 화면을 <a href="/vnc/vnc.html?path=websockify&amp;autoconnect=1&amp;resize=scale" target="_blank" rel="noopener">noVNC</a>로 볼 수 있습니다(VNC_ENABLED=1). VNC 비밀번호는 서버에서 <code>podman exec &lt;컨테이너&gt; cat /data/secrets/vnc.txt</code>로 확인합니다.</p>
+    </div>
+  </section>
+
+  <!-- 시험 -->
+  <section id="view-tests" class="view" hidden>
+    <div class="section-head"><h1>시험</h1></div>
+    <div class="panel">
+      <h2>재생 복구 시험</h2>
+      <p class="muted">통과 기준: 강제로 멈춘 재생이 2분 안에 복구된다. 결과는 기록 탭의 "복구·오류"에 남습니다.</p>
+      <div class="row">
+        <button class="btn" type="button" data-test="pause">영상 멈추기(play로 복구)</button>
+        <button class="btn" type="button" data-test="stuck">재생 막기(새로고침으로 복구)</button>
+        <button class="btn danger" type="button" data-test="kill">Chrome 강제 종료(재시작으로 복구)</button>
+      </div>
+      <h2>스케줄러·세션 시험</h2>
+      <p class="muted">기준: 방송이 끝나면 2분 안에 다음 채널로 옮긴다. 로그인이 풀리면 10분 안에 알리고, 새 쿠키를 올리면 재시작 없이 이어 본다.</p>
+      <div class="row">
+        <button class="btn" type="button" data-test="offline">방송 종료 흉내(지금 채널을 10분 동안 끝난 것으로 봄)</button>
+        <button class="btn danger" type="button" data-test="logout">로그아웃 흉내(브라우저 쿠키만 지움)</button>
+        <button class="btn" type="button" data-test="no_accrual">적립 정지 흉내(20분, 감지기 시험)</button>
+      </div>
+      <div class="row form-actions">
+        <button class="btn small" type="button" id="act-reload">지금 새로고침</button>
+        <button class="btn small" type="button" id="act-restart">Chrome 다시 띄우기</button>
+      </div>
+    </div>
+    <form class="panel" id="capture-form" autocomplete="off">
+      <h2>조사: 재생 중 요청 기록</h2>
+      <p class="muted">시청 중인 탭에서 나가는 요청의 주소·방식·시각만 기록합니다(본문·헤더·쿼리 값 없음). 같은 꼴의 요청을 묶어 주기적으로 나가는 것을 찾습니다.</p>
+      <div class="row"><label class="inline">분<input id="cap-min" type="number" value="10" min="1" max="15"></label><button class="btn primary" type="submit">기록 시작</button><span id="cap-msg" class="muted"></span></div>
+      <div id="cap-list"></div>
+    </form>
+    <form class="panel" id="poc-form" autocomplete="off">
+      <h2>PoC 시험</h2>
+      <p class="muted">PoC를 시작하면 상시 시청을 잠시 멈추고, PoC가 끝나면 저절로 다시 시작합니다(한 계정은 한 방송만 집계).</p>
+      <div class="grid">
+        <label class="span2">채널<input id="poc-channel" type="text" spellcheck="false" maxlength="200"></label>
+        <label>방식<select id="poc-mode"><option>headless</option><option>xvfb</option></select></label>
+        <label>시간(분)<input type="number" id="poc-minutes" value="70" min="1" max="600"></label>
+        <label>볼륨(음수면 음소거)<input type="number" id="poc-volume" value="0.05" step="0.01" min="-1" max="1"></label>
+        <label>화질<select id="poc-quality"><option value="lowest">메뉴 최저</option><option value="default">플레이어 기본</option><option value="144p-rewrite">144p 시험(주소 바꿈)</option><option value="144p">144p 시험(변형 삭제, 재생 안 됨)</option></select></label>
+        <label class="check beside"><input type="checkbox" id="poc-click" checked>1시간 보상 누르기</label>
+      </div>
+      <div class="row form-actions"><button class="btn primary" type="submit">PoC 시작</button><button class="btn" type="button" id="poc-stop">중지</button><span id="poc-msg" class="muted"></span></div>
+    </form>
+    <h2>PoC 실행 기록</h2>
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>실행</th><th>상태</th><th>방식·분·화질</th><th>판정</th></tr></thead>
+      <tbody id="runs-body"></tbody>
+    </table></div>
+    <div class="panel run-detail" id="run-detail" hidden></div>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>
