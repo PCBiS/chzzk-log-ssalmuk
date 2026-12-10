@@ -76,7 +76,7 @@ podman exec chzzk-log-ssalmuk python -m chzzk_log_ssalmuk.auth reset-password
 
 ## 프록시 뒤에서
 
-rootless Podman에서 게시 포트로 들어온 접속은 컨테이너 안에서 `127.0.0.1`도 게이트웨이도 아닌, 컨테이너 네트워크 안의 주소(접속마다 바뀔 수 있음)로 보였습니다. 그대로 두면 앱이 프록시의 `X-Forwarded-For`를 믿지 않아 모든 접속이 그 주소로 세어지고, 한 사람이 비밀번호를 틀리면 모두가 함께 잠깁니다. 호스트의 프록시 뒤에 두신다면 컨테이너 네트워크의 대역을 `FORWARDED_ALLOW_IPS`에 넣어 주십시오(대역 표기를 받습니다).
+rootless Podman에서 게시 포트로 들어온 접속은 컨테이너 안에서 `127.0.0.1`도 게이트웨이도 아닌, 컨테이너 자신의 주소로 보였습니다(컨테이너를 다시 만들면 바뀝니다). 그대로 두면 앱이 프록시의 `X-Forwarded-For`를 믿지 않아 모든 접속이 그 주소로 세어지고, 한 사람이 비밀번호를 틀리면 모두가 함께 잠깁니다. 호스트의 프록시 뒤에 두신다면 컨테이너 네트워크의 대역을 `FORWARDED_ALLOW_IPS`에 넣어 주십시오(대역 표기를 받습니다).
 
 ```sh
 podman inspect chzzk-log-ssalmuk --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}'   # 네트워크 이름
