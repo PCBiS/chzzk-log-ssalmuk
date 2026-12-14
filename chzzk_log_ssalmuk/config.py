@@ -27,6 +27,8 @@ DAILY = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 MODES = ("headless", "xvfb")
 QUALITIES = ("lowest", "144p-rewrite")  # 기본은 메뉴 최저. 144p는 시험용
 PREEMPTS = ("after_claim", "immediate", "never")
+# 고정 채널이 방송을 켰을 때: immediate(바로, 보이는 1시간 보상은 받고) | instant(보상도 누르지 않고 바로) | preempt(옮기기 설정을 따름)
+PIN_SWITCHES = ("immediate", "instant", "preempt")
 MAX_CHANNELS = 20
 # 설정 파일을 읽고 고쳐 쓰는 일(웹 스레드의 설정 저장·멈춤, 시청 루프의 채널 이름 채우기)은 이 잠금 안에서만 한다.
 # 잠금 없이 겹치면 한쪽 바뀜이 사라지거나, 같은 임시 파일에 두 쓰기가 섞여 깨진 JSON이 config.json이 됐다(재현함).
@@ -35,6 +37,10 @@ CFG_LOCK = threading.Lock()
 
 class ConfigUnreadable(Exception):
     """config.json이 있는데 JSON 객체로 읽히지 않는다. 기본값으로 덮어쓰지 않으려고 쓰는 쪽에 알린다."""
+
+
+class ConfigReadOnly(Exception):
+    """설정 파일을 쓰지 않게 만든 시청기(config_writable=False)에 저장을 요청했다. 설정 파일은 바깥 프로그램이 쓴다."""
 
 
 def write_atomic(path: Path, text: str, mode: int = 0o644) -> None:
@@ -83,6 +89,7 @@ class Config:
     channel_name: str = ""
     include_followings: bool = False  # 3순위: 그 밖의 팔로우 채널을 수집 그룹 뒤에 붙인다
     preempt: str = "after_claim"   # 더 높은 순위 방송이 켜졌을 때: after_claim | immediate | never
+    pin_switch: str = "immediate"  # 고정 채널이 켜졌을 때: immediate | instant | preempt(옛 설정은 immediate)
     active_hours: str = "00:00-24:00"  # 이 시간대에만 본다(자정을 넘는 범위 가능, 예 22:00-06:00)
     mode: str = "headless"
     quality: str = "lowest"
@@ -116,17 +123,30 @@ class Config:
             if strict:
                 raise ConfigUnreadable(type(e).__name__) from None
             raw = {}
+        if strict:
+            return cls.from_dict(raw, env_default=True)
         try:
             return cls._from(raw)
-        except (ValueError, TypeError, AttributeError) as e:  # 예: "poll_sec": "x", "volume": null, "channels": 5
-            if strict:
-                raise ConfigUnreadable(f"{type(e).__name__}(값의 형이 틀림)") from None
+        except (ValueError, TypeError, AttributeError):
             return cls._from({})
 
     @classmethod
-    def _from(cls, raw: dict) -> "Config":
+    def from_dict(cls, d: dict, env_default: bool = False) -> "Config":
+        """파일 없이 dict를 검사해 Config를 만든다. 파일을 엄격하게 읽을 때(load strict)와 같은 검사를 한다.
+        dict가 아니거나 값의 형이 틀려 검사를 통과하지 못하면 ConfigUnreadable을 낸다.
+        검사는 고쳐 맞추는 쪽이다: 모르는 키는 무시하고, 틀린 선택값은 기본값으로, 수치는 범위로 자른다.
+        env_default: 빈 dict일 때 옛 환경 변수 CHZZK_CHANNEL을 첫 채널로 쓴다(파일 읽기만 켠다. 기본은 끔)."""
+        if not isinstance(d, dict):
+            raise ConfigUnreadable(f"{type(d).__name__}(JSON 객체가 아님)")
+        try:
+            return cls._from(d, env_default=env_default)
+        except (ValueError, TypeError, AttributeError) as e:  # 예: "poll_sec": "x", "volume": null, "channels": 5
+            raise ConfigUnreadable(f"{type(e).__name__}(값의 형이 틀림)") from None
+
+    @classmethod
+    def _from(cls, raw: dict, env_default: bool = True) -> "Config":
         cfg = cls()
-        if not raw:
+        if not raw and env_default:
             raw = {"channel_id": os.environ.get("CHZZK_CHANNEL", "")}
         for f in fields(cls):
             if f.name in raw:
@@ -146,6 +166,8 @@ class Config:
             self.quality = "lowest"
         if self.preempt not in PREEMPTS:
             self.preempt = "after_claim"
+        if self.pin_switch not in PIN_SWITCHES:
+            self.pin_switch = "immediate"
         if not HOURS.match(str(self.active_hours or "")):
             self.active_hours = "00:00-24:00"
         if self.daily_summary and not DAILY.match(str(self.daily_summary)):

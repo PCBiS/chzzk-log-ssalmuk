@@ -21,6 +21,7 @@ LOGIN_REQUIRED, 사용자가 멈추면 PAUSED(PoC가 도는 동안에도 PAUSED)
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import logging
 import math
@@ -31,21 +32,23 @@ import signal
 import time
 import urllib.parse
 import urllib.request
+from dataclasses import asdict
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from . import browser, chzzk, cookies, scheduler
 from .accrual import Accrual
 from .cdp import Conn
 from .config import CHANNEL_ID as _CHANNEL_ID
-from .config import MAX_CHANNELS, Config, ConfigUnreadable
+from .config import MAX_CHANNELS, Config, ConfigReadOnly, ConfigUnreadable
 from .notifier import Notifier
 from .store import KST, Store, now_iso
 from .tab import Tab, cookie_list, launch_args
 
 log = logging.getLogger("watcher")
 
+HOLD_REASON_MAX = 80       # 바깥 멈춤 사유 길이 상한(상태·로그에 그대로 나간다)
 STATES = ("STARTING", "WATCHING", "RECOVERING", "IDLE", "LOGIN_REQUIRED", "PAUSED", "ERROR")
 SCHED_SEC = 60             # 시청 중 방송 상태 확인
 LOGIN_CHECK_SEC = 600      # 로그인 확인
@@ -81,6 +84,7 @@ ELSEWHERE_TRIES = 3        # 보상마다 보내기 시도 상한
 BALANCES_SEC = 3600
 SIM_OFFLINE_SEC = 600      # "방송 종료 흉내" 시험의 길이
 CAPTURE_MAX_MIN = 15
+LIVE_HINT_MAX_AGE = 150    # 외부 방송 상태 힌트를 신선하다고 보는 최대 나이(초)
 PUBLIC_UA = browser.UA_TEMPLATE.format(major="158")
 _QUERY_VALUE = re.compile(r"=[^&]*")
 _HEX = re.compile(r"[0-9a-f]{32}")
@@ -205,10 +209,29 @@ class Switch(Exception):
 
 
 class Watcher:
-    def __init__(self, data_dir: Path, store: Store):
+    """상시 시청기. 다른 프로그램이 핵심으로 가져다 쓸 때는 키워드 인자로 바꾼다(기본값이면 단독 앱과 같다).
+
+    - notifier: 알림 객체. None이면 데이터 폴더의 Notifier를 만든다. 넣는 객체는 `async send(kind, text) -> dict`
+      (값에 "ok"가 있으면 보냄, 설정이 없으면 {"skipped": "not_configured"}. 예외를 내지 않는다),
+      `configured() -> bool`, `public() -> dict`를 갖춰야 한다. 같은 종류 30분 묶음은 Notifier 안에 있으므로
+      넣는 객체가 직접 한다.
+    - config_writable: False면 config.json을 쓰지 않는다. 설정 파일은 바깥이 쓰고 apply_config로 알린다.
+      설정 저장·멈춤 저장은 ConfigReadOnly를 내고, 고정은 메모리로만 바꾸며, 찾은 채널 이름은 found_names에 둔다.
+    - daily_summary_loop / follow_show_loop: False면 start()가 일일 요약 루프·표시용 팔로우 확인 루프를 띄우지 않는다.
+    """
+
+    def __init__(self, data_dir: Path, store: Store, *, notifier: Any = None, config_writable: bool = True,
+                 daily_summary_loop: bool = True, follow_show_loop: bool = True,
+                 live_hint: Callable[[str], dict | None] | None = None):
         self.data = data_dir
         self.store = store
-        self.notifier = Notifier(data_dir)
+        self.notifier = notifier if notifier is not None else Notifier(data_dir)
+        self.config_writable = config_writable
+        self.run_daily = daily_summary_loop
+        self.run_follow_show = follow_show_loop
+        self.live_hint = live_hint
+        self.found_names: dict[str, str] = {}      # 설정 파일을 쓰지 않을 때 찾은 수집 그룹 채널 이름(채널 ID → 이름)
+        self.external_hold: str | None = None      # 바깥 프로그램이 건 멈춤의 사유(설정에 남지 않는다). None이면 없음
         # 설정은 엄격하게 읽는다. 깨진 파일이면 기본값(수집 그룹 없음)으로 돌되 그 값을 "정상값"으로 치지 않아
         # 저장(update)이 기본값으로 덮어쓰지 않게 한다(cfg_good=False면 저장은 ConfigUnreadable → 화면 409)
         self.cfg_unreadable = False              # 지금 설정 파일을 읽지 못한다(상태 경고)
@@ -232,6 +255,7 @@ class Watcher:
         self.cfg_changed = False
         self.cookies_changed = False
         self.tab: Tab | None = None
+        self.chrome_busy = 0   # Chrome을 띄우기 시작해 다 닫을 때까지 1 이상(tab보다 넓다. wait_released가 본다)
         self.version = None                      # 설치된 Chrome(--version)
         self.sandbox: dict = {"requested": browser.sandbox_requested(), "active": None, "detail": "Chrome을 띄우기 전"}
         self.chrome_seen: str | None = None      # 실제로 띄운 Chrome이 알려 준 판
@@ -340,7 +364,8 @@ class Watcher:
         return {
             "state": self.state, "detail": self.detail, "since": self.since, "config": self.cfg.public(),
             "current": self.cur, "watching": self.watching_now(),
-            "current_name": self.cfg.name_of(self.cur or "") or self.follow_names.get(self.cur or "")
+            "current_name": self.cfg.name_of(self.cur or "") or self.found_names.get(self.cur or "")
+            or self.follow_names.get(self.cur or "")
             or (self.info.get("channel") or {}).get("name"),
             "pin": self.pin, "pin_info": self.channel_row(self.pin, now) if self.pin else None,
             "pending_better": self.pending_better, "candidates": cands,
@@ -355,7 +380,7 @@ class Watcher:
             "today": self.store.gained_today(), "poc_pause": self.poc_pause,
             "login_block": self.login_block, "capture": self.capture, "accrual": self.accrual.public(time.monotonic()),
             "memory_mb": container_memory_mb(), "notify": self.notifier.public(), "sandbox": dict(self.sandbox),
-            "config_error": self.cfg_error,
+            "config_error": self.cfg_error, "hold_reason": self.external_hold, "found_names": dict(self.found_names),
         }
 
     def live_of(self, cid: str, now: float | None = None) -> str | None:
@@ -383,7 +408,8 @@ class Watcher:
         live = self.live_of(cid, now)
         bal = (self.balances_last if balances is None else balances).get(cid) or {}
         skip = self.inactive_until.get(cid, 0)
-        return {"id": cid, "name": self.cfg.name_of(cid) or self.follow_names.get(cid) or li.get("name") or "",
+        return {"id": cid, "name": self.cfg.name_of(cid) or self.found_names.get(cid) or self.follow_names.get(cid)
+                or li.get("name") or "",
                 "live": live, "title": li.get("title") if live == "OPEN" else None,
                 "viewers": None if live is None else chzzk.viewers_of(live, li.get("viewers")),
                 "inactive": skip > now or bal.get("active") is False,
@@ -450,11 +476,16 @@ class Watcher:
 
     def _config_broken(self, e: Exception) -> None:
         """설정 파일을 읽지 못함을 상태에 적고 처음 한 번 오류 로그를 남긴다."""
-        self.cfg_error = (f"설정 파일(config.json)을 읽지 못했습니다({e}). "
-                          + ("마지막 정상 설정으로 계속합니다. 저장하면 정상 설정으로 다시 쓰고 깨진 파일은 config.json.bad-<시각>으로 남깁니다"
-                             if self.cfg_good else
-                             "정상 설정을 한 번도 읽지 못해 기본 설정(수집 그룹 없음)으로 돌고, 설정 저장·멈춤·고정은 막습니다. "
-                             "데이터 폴더의 config.json을 고치거나 지우면 다음 확인부터 풀립니다"))
+        if not self.config_writable:  # 설정 파일은 바깥이 쓴다: 저장 안내를 하지 않는다
+            tail = ("마지막 정상 설정으로 계속합니다" if self.cfg_good else
+                    "정상 설정을 한 번도 읽지 못해 기본 설정(수집 그룹 없음)으로 돌고 있습니다")
+            tail += ". 설정 파일을 고치면 다음 확인부터 풀립니다"
+        elif self.cfg_good:
+            tail = "마지막 정상 설정으로 계속합니다. 저장하면 정상 설정으로 다시 쓰고 깨진 파일은 config.json.bad-<시각>으로 남깁니다"
+        else:
+            tail = ("정상 설정을 한 번도 읽지 못해 기본 설정(수집 그룹 없음)으로 돌고, 설정 저장·멈춤·고정은 막습니다. "
+                    "데이터 폴더의 config.json을 고치거나 지우면 다음 확인부터 풀립니다")
+        self.cfg_error = f"설정 파일(config.json)을 읽지 못했습니다({e}). " + tail
         if not self.cfg_unreadable:
             self.cfg_unreadable = True
             log.error(self.cfg_error, extra={"event": "config_unreadable", "fields": {"error": str(e), "fallback": self.cfg_good}})
@@ -501,30 +532,66 @@ class Watcher:
         except RuntimeError:  # 루프가 닫히는 중(종료)
             pass
 
+    def _require_writable(self) -> None:
+        if not self.config_writable:
+            raise ConfigReadOnly("설정 파일을 쓰지 않게 만든 시청기입니다(바깥이 config.json을 쓰고 apply_config로 알린다)")
+
     def update_config(self, new: dict) -> Config:
+        """설정을 검사해 저장하고(설정 파일 잠금 안에서 읽기 → 바꿈 → 쓰기) apply_config로 반영한다.
+        paused·pin·channel_id·channel_name은 여기서 바꾸지 않는다(멈춤·고정은 set_paused·set_pin).
+        설정 파일을 쓰지 않게 만든 시청기면 ConfigReadOnly를 낸다."""
+        self._require_writable()
         seen: dict = {}
 
         def apply(cfg: Config) -> None:
-            seen["before"] = ([c["id"] for c in cfg.channels], cfg.mode, cfg.quality, cfg.include_followings,
-                              cfg.preempt, cfg.active_hours)
+            seen["old"] = copy.deepcopy(cfg)  # 잠금 안에서 파일에서 읽은 값(바꾸기 전)
             for k, v in new.items():
                 if hasattr(cfg, k) and k not in ("paused", "channel_id", "channel_name", "pin"):
                     setattr(cfg, k, v)
             cfg.validate()
 
         cfg = Config.update(self.data, apply, fallback=self._fallback())
-        self.cfg = cfg
-        before = seen["before"]
-        after = ([c["id"] for c in cfg.channels], cfg.mode, cfg.quality, cfg.include_followings, cfg.preempt,
-                 cfg.active_hours)
-        if (after[1], after[2]) != (before[1], before[2]):
-            self.cfg_changed = True     # Chrome을 다시 띄운다
         log.info("설정 변경", extra={"event": "config", "fields": {k: v for k, v in new.items()}})
-        # 볼 채널이 바뀔 수 있으면 다음 확인에서 바로 다시 고른다
-        self._wake(recheck=after != before and (after[1], after[2]) == (before[1], before[2]))
+        self.apply_config(seen["old"], cfg, log_change=False)
         return cfg
 
+    def apply_config(self, old: Config, new: Config, log_change: bool = True) -> None:
+        """설정이 old에서 new로 바뀌었음을 반영한다. 저장은 하지 않는다(설정 파일이 정본이다).
+        바깥이 config.json을 직접 고쳤으면 고친 뒤에 이것을 부른다. 파일을 고치지 않고 부르면 다음 순환이
+        파일을 다시 읽어 되돌린다. old는 부르는 쪽이 가진 바꾸기 전 값이다(self.cfg는 순환마다 파일값으로 바뀐다).
+        - mode·quality가 바뀌면 Chrome을 다시 띄운다(cfg_changed).
+        - 볼 채널이 바뀔 수 있으면(채널·팔로우 포함·선점·시간대) 바로 다시 확인한다.
+        - pin이 바뀌면 고정을 옮기고(set_pin과 같은 기록·로그), paused가 바뀌면 멈춤·재개 로그를 남긴다.
+        - 그 밖의 값(알림 켜기, 간격, 음량 등)은 self.cfg에서 바로 읽으므로 바꿔 끼우는 것으로 반영된다.
+        깨우기는 바뀐 것이 없어도 한 번 한다(사용자 요청으로 친다)."""
+        self.cfg = new
+
+        def key(c: Config) -> tuple:
+            return ([x["id"] for x in c.channels], c.mode, c.quality, c.include_followings, c.preempt, c.active_hours,
+                    c.pin_switch)
+        before, after = key(old), key(new)
+        restart = (after[1], after[2]) != (before[1], before[2])
+        if restart:
+            self.cfg_changed = True     # Chrome을 다시 띄운다
+        recheck = after != before and not restart  # 볼 채널이 바뀔 수 있으면 다음 확인에서 바로 다시 고른다
+        if log_change:
+            changed = sorted(f for f in asdict(new) if getattr(old, f) != getattr(new, f))
+            log.info("설정 반영", extra={"event": "config_applied", "fields": {"changed": changed}})
+        if old.pin != new.pin:
+            cid = new.pin or None
+            self.pin = cid
+            self.store.add_event("pin", cid, cleared=cid is None)
+            log.info(f"채널 고정 {cid or '풀림'}", extra={"event": "pin"})
+            recheck = True
+        if old.paused != new.paused:
+            log.info("일시정지" if new.paused else "재개", extra={"event": "pause" if new.paused else "resume"})
+        self._wake(recheck=recheck)
+
     def set_paused(self, paused: bool) -> None:
+        """사용자 멈춤을 설정 파일에 저장한다(다시 띄워도 남는다). 설정 파일을 쓰지 않게 만든 시청기면 ConfigReadOnly를
+        낸다(메모리로만 바꾸면 순환이 파일값으로 되돌린다. 바깥은 set_external_hold를 쓰거나 파일을 고친다)."""
+        self._require_writable()
+
         def apply(cfg: Config) -> None:
             cfg.paused = paused
         self.cfg = Config.update(self.data, apply, fallback=self._fallback())
@@ -532,15 +599,53 @@ class Watcher:
         self._wake()
 
     def set_pin(self, cid: str | None) -> None:
-        """고정을 설정 파일에 저장하고(다시 띄워도 남는다) 바로 다시 확인한다. 저장하지 못하면(ConfigUnreadable) 바꾸지 않는다."""
-        def apply(cfg: Config) -> None:
-            cfg.pin = cid or ""
-        saved = Config.update(self.data, apply, fallback=self._fallback())
-        self.cfg.pin = saved.pin  # 마지막 정상값에도 남겨 둔다(깨진 파일을 정상값으로 다시 쓸 때 고정이 사라지지 않게)
-        self.pin = saved.pin or None
+        """고정을 설정 파일에 저장하고(다시 띄워도 남는다) 바로 다시 확인한다. 저장하지 못하면(ConfigUnreadable) 바꾸지 않는다.
+        설정 파일을 쓰지 않게 만든 시청기면 저장하지 않고 이 프로세스 안에서만 고정한다(self.cfg.pin은 파일값 그대로)."""
+        if self.config_writable:
+            def apply(cfg: Config) -> None:
+                cfg.pin = cid or ""
+            saved = Config.update(self.data, apply, fallback=self._fallback())
+            self.cfg.pin = saved.pin  # 마지막 정상값에도 남겨 둔다(깨진 파일을 정상값으로 다시 쓸 때 고정이 사라지지 않게)
+            self.pin = saved.pin or None
+        else:
+            self.pin = cid or None
         self.store.add_event("pin", cid, cleared=cid is None)   # 깨우기보다 먼저 남긴다
         log.info(f"채널 고정 {cid or '풀림'}", extra={"event": "pin"})
         self._wake(recheck=True)
+
+    def set_external_hold(self, reason: str | None) -> None:
+        """바깥 프로그램이 시청을 멈추거나(reason) 푼다(None·빈 값). 사용자 멈춤(설정 paused)과 따로 두고 설정에 남기지
+        않는다(프로세스를 다시 띄우면 풀린다). 둘 중 하나라도 걸려 있으면 보지 않는다. 풀었을 때 사용자 멈춤이 없으면
+        다시 본다. 사유는 상태(hold_reason)·로그에 나가므로 비밀값을 넣지 않는다(앞 HOLD_REASON_MAX자만 쓴다).
+        다른 스레드에서 불러도 된다. Chrome이 닫힐 때까지 기다리려면 wait_released를 쓴다."""
+        reason = str(reason).strip()[:HOLD_REASON_MAX] if reason else None
+        prev, self.external_hold = self.external_hold, reason or None
+        if prev == self.external_hold:
+            return
+        if self.external_hold:
+            log.info(f"바깥 요청으로 멈춤: {self.external_hold}", extra={"event": "external_hold"})
+        else:
+            log.info("바깥 요청 멈춤 풀림", extra={"event": "external_release"})
+        self._wake()  # user=True: 한 시간 잠(PAUSED)에서도 바로 깬다
+
+    def stop_reason(self) -> str | None:
+        """시청을 멈춰야 하는 까닭(시청 루프가 바퀴마다 본다): PoC·사용자 멈춤이면 "paused", 바깥 멈춤만이면 "hold",
+        없으면 None. 사용자 멈춤을 먼저 본다(순환의 PAUSED 문구와 같은 순서). PoC 중에는 설정 파일을 읽지 않는다."""
+        if self.poc_pause or self.read_config().paused:
+            return "paused"
+        if self.external_hold:
+            return "hold"
+        return None
+
+    async def wait_released(self, timeout: float = 60) -> bool:
+        """시청 Chrome이 닫힐 때까지 기다린다(멈춤을 건 뒤 같은 계정으로 다른 것을 띄우기 전). 띄우는 중·닫는 중도
+        닫히지 않은 것으로 보고, 끝으로 Chrome 프로세스가 남지 않았는지도 본다. 다 닫혔으면 True."""
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < timeout:
+            if self.tab is None and self.chrome_busy <= 0 and not await asyncio.to_thread(browser.chrome_running):
+                return True
+            await asyncio.sleep(0.5)
+        return False
 
     def on_cookies_changed(self) -> None:
         self.cookies_changed = True
@@ -568,8 +673,10 @@ class Watcher:
     def start(self) -> None:
         self.loop = asyncio.get_running_loop()
         self.task = asyncio.create_task(self.run(), name="watcher")
-        self.daily_task = asyncio.create_task(self.daily_loop(), name="daily")
-        self.show_task = asyncio.create_task(self.follow_show_loop(), name="follow_show")
+        if self.run_daily:
+            self.daily_task = asyncio.create_task(self.daily_loop(), name="daily")
+        if self.run_follow_show:
+            self.show_task = asyncio.create_task(self.follow_show_loop(), name="follow_show")
 
     async def stop(self) -> None:
         for t in (self.task, self.daily_task, self.show_task):
@@ -597,7 +704,8 @@ class Watcher:
     def ch_label(self, cid: str | None) -> str:
         if not cid:
             return "-"
-        return self.cfg.name_of(cid) or self.follow_names.get(cid) or (self.live_info.get(cid) or {}).get("name") or cid[:8]
+        return (self.cfg.name_of(cid) or self.found_names.get(cid) or self.follow_names.get(cid)
+                or (self.live_info.get(cid) or {}).get("name") or cid[:8])
 
     async def sleep(self, sec: float, catch_up: bool = True) -> None:
         """sec 동안 쉬되 명령·설정 변경이 오면 일찍 깬다. 이번 순환이 설정을 읽은 뒤에 온 사용자 요청(kick_gen)이
@@ -667,6 +775,11 @@ class Watcher:
             self.set_state("PAUSED", "사용자가 멈춤")
             await self.sleep(3600)
             return
+        if self.external_hold:
+            await self.close_browser("hold")
+            self.set_state("PAUSED", f"바깥 요청으로 멈춤: {self.external_hold}")
+            await self.sleep(3600)
+            return
         if not self.cfg.channels and not (self.cfg.include_followings and self.follow_ids) and not self.pin:
             await self.close_browser("no_channel")
             self.set_state("IDLE", "설정에 채널이 없습니다")
@@ -681,7 +794,8 @@ class Watcher:
         await self.check_live(order, watching=self.tab is not None)
         if self.kick_gen != gen:  # 확인하는 사이 사용자가 고정·설정을 바꿨다: 옛 목록으로 고르지 않고 바로 다시 돈다
             return
-        dec = scheduler.choose(order, self.live, self.cur if self.tab else None, self.cfg.preempt, self.pin_target())
+        dec = scheduler.choose(order, self.live, self.cur if self.tab else None, self.cfg.preempt, self.pin_target(),
+                               pin_switch=self.cfg.pin_switch)
         if self.force and self.live.get(self.force) == "OPEN":
             dec = scheduler.Decision(self.force, "preempt")
         self.force = None
@@ -859,6 +973,9 @@ class Watcher:
 
         async def probe(cid: str) -> tuple[str | None, bool]:
             """(상태, 답을 받았는가)."""
+            hinted = self._apply_live_hint(cid, now)
+            if hinted is not None:
+                return hinted, True
             resp = await call(chzzk.live_status_url(cid))
             if resp is None:
                 return None, False
@@ -874,7 +991,8 @@ class Watcher:
         out: dict[str, str | None] = {}
         for cid in direct:
             out[cid], answered = await probe(cid)
-            if answered and not self.cfg.name_of(cid) and not (self.live_info.get(cid) or {}).get("name"):
+            if (answered and not self.cfg.name_of(cid) and not self.found_names.get(cid)
+                    and not (self.live_info.get(cid) or {}).get("name")):
                 resp = await call(chzzk.channel_url(cid))
                 ch = chzzk.parse_channel(resp) if resp else None
                 if ch and ch.get("name"):
@@ -917,14 +1035,43 @@ class Watcher:
             self.info["live"] = self.live_info[self.cur]
 
     def save_channel_name(self, cid: str, name: str) -> None:
-        """수집 그룹 채널의 빈 이름을 채워 저장한다(설정 파일 잠금 안에서). 설정 파일을 읽지 못하면 쓰지 않는다."""
+        """수집 그룹 채널의 빈 이름을 채워 저장한다(설정 파일 잠금 안에서). 설정 파일을 읽지 못하면 쓰지 않는다.
+        설정 파일을 쓰지 않게 만든 시청기면 파일·self.cfg를 건드리지 않고 found_names에 둔다(set_name과 같은 조건)."""
+        if not self.config_writable:
+            if name and any(c["id"] == cid and not c["name"] for c in self.cfg.channels):
+                self.found_names[cid] = name[:80]
+            return
         try:
             self.cfg = Config.update(self.data, lambda cfg: cfg.set_name(cid, name))
         except ConfigUnreadable:
             pass
 
+    def _apply_live_hint(self, cid: str, now: float | None = None) -> str | None:
+        """외부 방송 상태 힌트가 신선하면 live_info의 status·at만 갱신하고 상태를 돌려준다."""
+        fn = getattr(self, "live_hint", None)
+        if fn is None:
+            return None
+        try:
+            hint = fn(cid)
+        except Exception:
+            return None
+        if not isinstance(hint, dict):
+            return None
+        op, at = hint.get("open"), hint.get("at")
+        if not isinstance(op, bool) or isinstance(at, bool) or not isinstance(at, (int, float)) or not math.isfinite(at):
+            return None
+        cur = time.time() if now is None else now
+        if cur - at > LIVE_HINT_MAX_AGE or at - cur > 60:
+            return None
+        status = "OPEN" if op else "CLOSE"
+        self.live_info[cid] = {**self.live_info.get(cid, {}), "status": status, "at": at}
+        return status
+
     async def public_live(self, cid: str, now: float | None = None) -> str | None:
         """공개 API로 채널 하나의 방송 상태를 보고 live_info에 적는다."""
+        hinted = self._apply_live_hint(cid, now)
+        if hinted is not None:
+            return hinted
         return self.note_live(cid, await asyncio.to_thread(public_get, chzzk.live_status_url(cid)), now)
 
     def note_live(self, cid: str, resp: dict, now: float | None = None) -> str | None:
@@ -972,6 +1119,9 @@ class Watcher:
             if self.tab is not None:  # 그사이 Chrome을 띄웠다
                 return seen
             if time.time() - (self.live_info.get(cid) or {}).get("at", 0) < FOLLOW_PUBLIC_SEC:
+                continue
+            if self._apply_live_hint(cid) is not None:
+                seen += 1
                 continue
             resp = await asyncio.to_thread(public_get, chzzk.live_status_url(cid))
             if self.note_live(cid, resp) is not None:
@@ -1070,6 +1220,7 @@ class Watcher:
         sandbox = browser.sandbox_requested()
         self.sandbox = {"requested": sandbox, "active": None, "detail": "확인 전"}
         tab = Tab(profile, self.data / "logs", on_dead=self._mark_dead)
+        self.chrome_busy += 1
         try:
             await tab.start(launch_args(headless, self.version), env, sandbox=sandbox)
             seen = browser.version_number(tab.browser_version) or self.version
@@ -1081,11 +1232,20 @@ class Watcher:
                 await tab.pin_master(144, "rewrite")
         except browser.SandboxError:
             self.sandbox.update(active=False, detail=browser.SANDBOX_HINT)
-            await tab.close()
+            try:
+                await tab.close()
+            finally:
+                self.chrome_busy = max(0, self.chrome_busy - 1)
             raise
         except Exception:
             self.sandbox.update(detail="Chrome 기동 중 오류로 확인하지 못함")  # active는 None(모름) 그대로
-            await tab.close()
+            try:
+                await tab.close()
+            finally:
+                self.chrome_busy = max(0, self.chrome_busy - 1)
+            raise
+        except BaseException:  # 취소 등: 원본처럼 닫지 않고 넘기되 수명 표시는 되돌린다
+            self.chrome_busy = max(0, self.chrome_busy - 1)
             raise
         self.tab = tab
         await self.check_sandbox(final=False)
@@ -1166,6 +1326,8 @@ class Watcher:
                 await asyncio.wait_for(tab.close(), timeout=40)
             except Exception:
                 pass
+            finally:
+                self.chrome_busy = max(0, self.chrome_busy - 1)
         self.info["video"] = {}
         self.info["ad"] = False
 
@@ -1446,9 +1608,10 @@ class Watcher:
             if self.cfg_changed:
                 await self.claim_pending(cid)
                 raise Leave("config")
-            if self.poc_pause or self.read_config().paused:
+            why = self.stop_reason()
+            if why:
                 await self.claim_pending(cid)
-                raise Leave("paused")
+                raise Leave(why)
             if self.cookies_changed:
                 self.cookies_changed = False
                 if cookies.load(self.data) is None:
@@ -1560,10 +1723,11 @@ class Watcher:
         known = {c: self.live[c] for c in (cid,) if during and c in self.live}
         await self.check_live(self.order(), watching=True)
         self.live.update(known)  # 멈춤 경로에서 방금 확인한 종료를 덮어쓰지 않는다
-        dec = scheduler.choose(self.order(), self.live, cid, self.cfg.preempt, self.pin_target(), claimed=claimed)
+        dec = scheduler.choose(self.order(), self.live, cid, self.cfg.preempt, self.pin_target(), claimed=claimed,
+                               pin_switch=self.cfg.pin_switch)
         self.pending_better = dec.better if dec.reason == "pending" else None
-        if dec.target != cid:
-            await self.claim_pending(cid)  # 보류 시험 중이어도 떠나기 전에 보인 1시간 보상은 받는다
+        if dec.target != cid and not (dec.reason == "pinned" and self.cfg.pin_switch == "instant"):
+            await self.claim_pending(cid)  # 보류 시험 중이어도 떠나기 전에 보인 1시간 보상은 받는다(고정 instant는 누르지 않음)
         if dec.reason == "removed" and self.skipped_inactive(cid):
             # 잔액 조회(snapshot_balances)가 통나무 꺼짐을 알려 건너뛰는 채널. 사용자가 목록에서 뺀 것이 아니므로
             # 페이지에서 꺼짐을 본 경우(begin_channel)와 같은 'inactive'로 남긴다

@@ -360,7 +360,7 @@ async function renderHistory() {
       el("td", { text: SESSION_END[x.end_reason] || x.end_reason || "" }));
   }) : [el("tr", {}, el("td", { colspan: "5", class: "muted", text: "아직 세션이 없습니다." }))]));
 }
-const SESSION_END = { switch: "채널 전환", hours: "시간대 밖", offline: "방송 종료", removed: "목록에서 빠짐", paused: "멈춤", config: "설정 변경", poc: "PoC 시험", login: "로그인 필요",
+const SESSION_END = { switch: "채널 전환", hours: "시간대 밖", offline: "방송 종료", removed: "목록에서 빠짐", paused: "멈춤", hold: "바깥 요청 멈춤", config: "설정 변경", poc: "PoC 시험", login: "로그인 필요",
   error: "오류", restart: "프로그램 재시작", shutdown: "프로그램 종료", inactive: "통나무 꺼짐", no_cookie: "쿠키 없음" };
 
 // ---- 쿠키 ----
@@ -414,6 +414,7 @@ function renderSettings() {
   const c = status.config;
   $("cfg-notify-elsewhere").checked = c.notify_hour_elsewhere;
   $("cfg-preempt").value = c.preempt;
+  $("cfg-pin-switch").value = c.pin_switch || "immediate";
   $("cfg-hours").value = c.active_hours;
   $("cfg-notify-hourly").checked = c.notify_hourly;
   $("cfg-daily").value = c.daily_summary || "";
@@ -746,7 +747,7 @@ function bind() {
   $("settings-form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const body = { // 수집 채널(channels·include_followings)은 "통나무 수집 채널"에서 따로 저장한다
-      preempt: $("cfg-preempt").value, active_hours: $("cfg-hours").value.trim() || "00:00-24:00",
+      preempt: $("cfg-preempt").value, pin_switch: $("cfg-pin-switch").value, active_hours: $("cfg-hours").value.trim() || "00:00-24:00",
       notify_hourly: $("cfg-notify-hourly").checked, daily_summary: $("cfg-daily").value.trim(), hold_hour_claim_min: Number($("cfg-hold").value) || 0,
       mode: $("cfg-mode").value, quality: $("cfg-quality").value,
       volume: Number($("cfg-volume").value), poll_sec: Number($("cfg-poll").value), idle_check_sec: Number($("cfg-idle").value),

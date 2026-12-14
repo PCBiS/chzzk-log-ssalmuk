@@ -11,7 +11,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import logging.handlers
 import math
 import os
 import re
@@ -32,7 +31,8 @@ from starlette.requests import ClientDisconnect
 from starlette.routing import WebSocketRoute
 
 from . import __version__, auth, browser, cookies, vncproxy
-from .config import MAX_CHANNELS, MODES, PREEMPTS, QUALITIES, ConfigUnreadable
+from .logsetup import JsonFormatter, setup_logging  # noqa: F401  (web.JsonFormatter로도 쓸 수 있게 다시 내보낸다)
+from .config import MAX_CHANNELS, MODES, PIN_SWITCHES, PREEMPTS, QUALITIES, ConfigUnreadable
 from .store import Store
 from .watcher import Watcher
 
@@ -89,36 +89,7 @@ VNC_TARGET = os.environ.get("VNC_TARGET", vncproxy.DEFAULT_TARGET)
 
 log = logging.getLogger("web")
 
-
-class JsonFormatter(logging.Formatter):
-    def format(self, r: logging.LogRecord) -> str:
-        from datetime import datetime, timedelta, timezone
-
-        d = {"ts": datetime.fromtimestamp(r.created, timezone(timedelta(hours=9))).isoformat(timespec="seconds"),
-             "level": r.levelname, "logger": r.name, "msg": r.getMessage()}
-        if getattr(r, "event", None):
-            d["event"] = r.event
-        if getattr(r, "fields", None):
-            d["fields"] = r.fields
-        if r.exc_info:
-            d["exc"] = self.formatException(r.exc_info)[-2000:]
-        return json.dumps(d, ensure_ascii=False, default=str)
-
-
-def setup_logging() -> None:
-    LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    root = logging.getLogger()
-    root.setLevel(logging.INFO)
-    fh = logging.handlers.RotatingFileHandler(LOG_FILE, maxBytes=5 * 1024 * 1024, backupCount=5, encoding="utf-8")
-    fh.setFormatter(JsonFormatter())
-    sh = logging.StreamHandler(sys.stdout)
-    sh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s", "%H:%M:%S"))
-    root.handlers = [fh, sh]
-    for noisy in ("uvicorn.access", "asyncio"):
-        logging.getLogger(noisy).setLevel(logging.WARNING)
-
-
-setup_logging()
+setup_logging(LOG_FILE)
 if COOKIE_SECURE not in ("auto", "always", "never"):
     log.warning("COOKIE_SECURE 값을 알아보지 못해 auto로 둡니다(auto|always|never)")
     COOKIE_SECURE = "auto"
@@ -435,6 +406,7 @@ class ConfigReq(BaseModel):
     channels: list[ChannelItem] | None = Field(default=None, max_length=MAX_CHANNELS)
     include_followings: bool | None = None
     preempt: str | None = Field(default=None, pattern="^(" + "|".join(PREEMPTS) + ")$")
+    pin_switch: str | None = Field(default=None, pattern="^(" + "|".join(PIN_SWITCHES) + ")$")
     active_hours: str | None = Field(default=None, pattern=r"^([01]\d|2[0-4]):[0-5]\d-([01]\d|2[0-4]):[0-5]\d$")
     notify_hourly: bool | None = None
     notify_hour_elsewhere: bool | None = None

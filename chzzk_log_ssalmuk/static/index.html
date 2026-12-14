@@ -144,7 +144,7 @@
     <form id="channels-form" class="panel" autocomplete="off">
       <h2>통나무 수집 채널</h2>
       <p class="muted">우선순위: ① 팔로우 채널에서 "지금 이 채널 보기"로 고정한 채널(방송 중일 때) ② 수집 그룹(위부터) ③ 그 밖의 팔로우 채널(켜 두었을 때, 팔로우 목록 순서로 앞 50개). 통나무는 프로 등급 이상이고 통나무 설정을 켠 채널에서만 쌓이고, 한 계정은 한 방송만 집계됩니다.</p>
-      <p class="muted">고정은 방송이 끝나도 남고 방송 중일 때만 따릅니다. 고정 채널이 방송을 켜면 아래 "더 높은 순위 방송이 켜지면" 설정과 상관없이 바로 옮깁니다. 고정은 설정에 저장되어 프로그램(컨테이너)을 다시 띄워도 남습니다. 풀려면 "고정 풀기"를 누릅니다. 고정 채널의 통나무가 꺼져 있으면 꺼진 동안은 고정을 따르지 않습니다.</p>
+      <p class="muted">고정은 방송이 끝나도 남고 방송 중일 때만 따릅니다. 고정 채널이 방송을 켜면 아래 "고정 채널이 방송을 켜면" 설정대로 옮깁니다(기본: 이미 보이는 1시간 보상만 받고 바로 옮김). 고정은 설정에 저장되어 프로그램(컨테이너)을 다시 띄워도 남습니다. 풀려면 "고정 풀기"를 누릅니다. 고정 채널의 통나무가 꺼져 있으면 꺼진 동안은 고정을 따르지 않습니다.</p>
       <p id="channels-stale" class="warn-text" role="status" hidden></p>
       <div id="pin-row" class="pin-row"></div>
       <h3>수집 그룹 <span id="group-count" class="muted"></span></h3>
@@ -173,7 +173,8 @@
     <form id="settings-form" class="panel" autocomplete="off">
       <h2>시청</h2>
       <div class="grid">
-        <label>더 높은 순위 방송이 켜지면(① 고정 채널은 이 설정과 상관없이 바로 옮김)<select id="cfg-preempt"><option value="after_claim">1시간 보상을 받은 뒤 옮김(기본)</option><option value="immediate">바로 옮김</option><option value="never">지금 방송이 끝날 때까지 유지</option></select></label>
+        <label>더 높은 순위 방송이 켜지면<select id="cfg-preempt"><option value="after_claim">1시간 보상을 받은 뒤 옮김(기본)</option><option value="immediate">바로 옮김</option><option value="never">지금 방송이 끝날 때까지 유지</option></select></label>
+        <label>① 고정 채널이 방송을 켜면<select id="cfg-pin-switch"><option value="immediate">바로 옮김, 보이는 1시간 보상은 받고(기본)</option><option value="instant">바로 옮김, 보상도 누르지 않음</option><option value="preempt">위 "더 높은 순위 방송이 켜지면"을 따름</option></select></label>
         <label>시청 시간대(HH:MM-HH:MM, 자정 넘김 가능)<input id="cfg-hours" type="text" spellcheck="false" maxlength="11" placeholder="00:00-24:00"></label>
         <label>실행 방식<select id="cfg-mode"><option value="headless">headless(기본)</option><option value="xvfb">xvfb(가상 화면)</option></select></label>
         <label>화질<select id="cfg-quality"><option value="lowest">메뉴 최저(360p, 기본)</option><option value="144p-rewrite">144p 시험(재생 목록 주소 바꿈)</option></select></label>

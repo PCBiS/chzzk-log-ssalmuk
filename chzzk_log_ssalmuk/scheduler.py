@@ -2,7 +2,10 @@
 
 우선순위:
 1. 사용자가 "지금 이 채널 보기"로 고른 채널(pin). 방송 중일 때만. 수집 그룹·팔로우 목록 밖이어도 된다
-   (watcher가 pin의 방송 상태를 따로 확인한다).
+   (watcher가 pin의 방송 상태를 따로 확인한다). 고정 채널이 켜졌을 때 옮기는 방식은 `pin_switch`를 따른다.
+   - immediate: 바로 옮긴다. 떠나기 전 이미 보이는 1시간 보상은 받는다(기본값)
+   - instant: 보상도 누르지 않고 바로 옮긴다(보상 누르기는 watcher가 정한다. 판단은 immediate와 같다)
+   - preempt: 다른 채널을 보는 중이면 아래 `preempt` 설정을 따른다(보던 방송이 끝나면 고정 채널로 간다)
 2. 수집 그룹(설정 `channels`, 위부터).
 3. 그 밖의 팔로우 채널(`include_followings`가 켜져 있을 때, 팔로우 목록 순서로 앞 50개).
 
@@ -56,14 +59,23 @@ class Decision:
 
 
 def choose(order: list[str], live: dict[str, str | None], current: str | None, preempt: str,
-           pin: str | None = None, claimed: bool = False) -> Decision:
+           pin: str | None = None, claimed: bool = False, pin_switch: str = "immediate") -> Decision:
     """live: 채널 → 'OPEN' | 'CLOSE' | None(확인 실패). 확인 실패한 채널은 방송 중이 아닌 것으로 본다.
     다만 지금 보는 채널의 확인 실패는 끝난 것으로 보지 않는다(한 번 실패로 전환하지 않게).
     claimed: 방금 1시간 보상을 받았다(after_claim 전환 시점)."""
     on = [c for c in order if live.get(c) == "OPEN"]
     cur_on = current is not None and (live.get(current) == "OPEN" or (current in live and live[current] is None))
     if pin and live.get(pin) == "OPEN":
-        return Decision(pin, "stay" if pin == current else "pinned")
+        if pin == current:
+            return Decision(pin, "stay")
+        if pin_switch == "preempt" and cur_on and current in order:
+            # 고정 채널도 옮기기 설정을 따른다(보던 채널이 목록에서 빠졌으면 기다리지 않는다)
+            if preempt == "immediate":
+                return Decision(pin, "pinned")
+            if preempt == "after_claim":
+                return Decision(pin, "pinned") if claimed else Decision(current, "pending", better=pin)
+            return Decision(current, "stay", better=pin)
+        return Decision(pin, "pinned")
     if pin and pin == current and cur_on:  # 고정 채널을 보는 중에 확인만 한 번 실패했다(목록 밖이어도 옮기지 않음)
         return Decision(pin, "stay")
     if current is not None and not cur_on:

@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chzzk-log-ssalmuk"
+dynamic = ["version"]
+description = "치지직 통나무 파워 자동 시청(상시 시청 핵심과 관리 화면)"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.15"
+# 핵심(watcher, store, config, notifier, logsetup)은 playwright만 쓴다. 웹 화면은 web 추가 묶음이다.
+dependencies = ["playwright"]
+
+[project.optional-dependencies]
+web = ["fastapi", "uvicorn", "websockets"]
+
+[tool.setuptools]
+packages = ["chzzk_log_ssalmuk"]
+
+[tool.setuptools.dynamic]
+version = { attr = "chzzk_log_ssalmuk.__version__" }
+
+[tool.setuptools.package-data]
+chzzk_log_ssalmuk = ["static/*"]
