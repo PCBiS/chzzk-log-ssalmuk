@@ -3,9 +3,9 @@
 > [!IMPORTANT]
 > **저장소 폐쇄 예정 안내**
 >
-> 이 도구의 기능은 [VOD Recorder](https://github.com/PCBiS/VODRecorder)로 통합될 예정입니다. 이에 따라 이 저장소는 **2027년 1월 31일까지만 공개하고, 그 뒤 폐쇄합니다.**
+> 이 도구의 기능은 [VOD Recorder](https://github.com/PCBiS/VODRecorder)로 통합했습니다. 이에 따라 이 저장소는 **2027년 1월 31일까지만 공개하고, 그 뒤 폐쇄합니다.**
 >
-> 계속 쓰실 분은 그 전에 소스와 릴리스를 받아 두십시오. 지금 공개된 VOD Recorder에는 이 기능이 아직 들어 있지 않습니다.
+> 계속 쓰실 분은 그 전에 소스와 릴리스를 받아 두십시오. 이 기능은 VOD Recorder 0.4.1부터 "시청" 확장으로 들어 있습니다. 옮기실 때는 같은 계정이 두 곳에서 시청하지 않도록 이 도구를 먼저 멈추고 [자동 시청 안내](https://github.com/PCBiS/VODRecorder/blob/main/docs/WATCH.md)를 따라 주십시오.
 
 네이버 계정으로 로그인한 Google Chrome을 컨테이너 안에서 계속 띄워 두고 치지직 방송을 시청해 통나무 파워 보상을 받는 도구입니다. 관리 화면에서 채널을 고르고 기록을 보실 수 있습니다.
 
